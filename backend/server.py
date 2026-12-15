@@ -180,6 +180,14 @@ async def lifespan(app: FastAPI):
         logger.error("Could not create unique index on products.barcode: %s", exc)
     try:
         await db.products.create_index(
+            [("client_id", 1), ("sku", 1)],
+            unique=True,
+            partialFilterExpression={"sku": {"$type": "string"}},
+        )
+    except Exception as exc:
+        logger.error("Could not create unique index on products.sku: %s", exc)
+    try:
+        await db.products.create_index(
             [("client_id", 1), ("package_barcode", 1)],
             unique=True,
             partialFilterExpression={"package_barcode": {"$type": "string"}},
@@ -712,6 +720,9 @@ class Customer(BaseModel):
     visit_every_days: Optional[int] = None
     visit_channel: str = "visit"
     zone_id: Optional[str] = None
+    # Payment terms agreed with this customer: days from the invoice date to the due date (None = not set; the
+    # e-invoice then uses the company's SEF default). Snapshotted on every order.
+    payment_terms_days: Optional[int] = None
     active: bool = True
     created_at: str = Field(default_factory=now_iso)
 
@@ -787,6 +798,8 @@ class CustomerInput(BaseModel):
     visit_every_days: Optional[int] = Field(default=None, ge=0, le=365)
     visit_channel: Optional[Literal["visit", "call"]] = None
     zone_id: Optional[str] = Field(default=None, max_length=64)
+    # Days to pay (0 = cash/on delivery). Not sent = keep; sent as null = clear (see `_customer_changes`).
+    payment_terms_days: Optional[int] = Field(default=None, ge=0, le=365)
     # None = keep (create: active). An inactive customer cannot get new orders; use it instead of deleting
     # a customer that has order history.
     active: Optional[bool] = None
@@ -826,6 +839,8 @@ class Product(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_id: str
     name: str
+    # The company's own product code (šifra artikla), unique per client; searched like the name. None = not set.
+    sku: Optional[str] = None
     image: Optional[str] = ""  # remote url or base64 data uri
     manufacturer: Optional[str] = ""
     price_no_vat: Optional[float] = 0
@@ -884,6 +899,8 @@ class ProductOut(Product):
 
 class ProductInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    # Product code: None = keep, "" = clear.
+    sku: Optional[str] = Field(default=None, max_length=40)
     image: Optional[str] = Field(default="", max_length=2048)
     manufacturer: Optional[str] = Field(default="", max_length=200)
     price_no_vat: Optional[float] = Field(default=0, ge=0, le=1_000_000_000)
@@ -937,6 +954,7 @@ class PickedBatch(BaseModel):
 class OrderItem(BaseModel):
     product_id: str
     name: str
+    sku: Optional[str] = None  # product code at the time of the order
     image: Optional[str] = ""
     manufacturer: Optional[str] = ""
     price_no_vat: Optional[float] = 0
@@ -1001,6 +1019,9 @@ class Order(BaseModel):
     # the warehouse module) and never changed, so numbers and invoice dates always run in the same order.
     # `shipped_at` is the latest shipment and moves when an admin ships an order again.
     invoiced_at: Optional[str] = None
+    # The customer's payment terms (days) when the order was placed / last edited; the invoice's due date is
+    # invoiced_at + this. None = the customer had none set.
+    payment_terms_days: Optional[int] = None
     # Who placed it. None on orders created before this field existed.
     created_by_user_id: Optional[str] = None
     created_by_name: Optional[str] = None
@@ -5335,6 +5356,8 @@ async def create_customer(inp: CustomerInput, current_user: User = Depends(requi
 async def update_customer(customer_id: str, inp: CustomerInput, current_user: User = Depends(require_manager)):
     existing = await get_scoped_or_404("customers", customer_id, current_user)
     changes = await _clean_customer_visit_fields(existing["client_id"], _without_unset_address(inp.dict(exclude={"client_id"})))
+    if "payment_terms_days" not in inp.model_fields_set:
+        changes.pop("payment_terms_days", None)  # an older client that doesn't know the field keeps it
     if changes.get("active") is None:
         changes.pop("active", None)  # not sent = keep
     updated = {**existing, **changes}
@@ -5356,14 +5379,16 @@ _CUSTOMER_IMPORT_HEADERS = {
     "grad": "city", "mesto": "city", "city": "city",
     "postanskibroj": "postal_code", "postanskikod": "postal_code", "zip": "postal_code", "postalcode": "postal_code",
     "drzava": "country", "country": "country",
+    "valutaplacanja": "payment_terms_days", "valuta": "payment_terms_days", "rokplacanja": "payment_terms_days",
+    "paymentterms": "payment_terms_days", "paymenttermsdays": "payment_terms_days", "danaplacanja": "payment_terms_days",
 }
-_CUSTOMER_TEMPLATE_HEADERS = ["Naziv", "Adresa", "Email", "Telefon", "PIB", "Matični broj", "Ulica i broj", "Grad", "Poštanski broj", "Država"]
+_CUSTOMER_TEMPLATE_HEADERS = ["Naziv", "Adresa", "Email", "Telefon", "PIB", "Matični broj", "Ulica i broj", "Grad", "Poštanski broj", "Država", "Valuta plaćanja (dana)"]
 _CUSTOMER_EXAMPLE_ROWS = [
-    ("Maxi Market d.o.o.", "Bulevar oslobođenja 1, Novi Sad", "nabavka@maxi.example", "+381 21 555 111", "101234567", "08012345", "Bulevar oslobođenja 1", "Novi Sad", "21000", "RS"),
-    ("Delikates Prodavnica", "Knez Mihailova 10, Beograd", "info@delikates.example", "+381 11 222 333", "107654321", "17654321", "Knez Mihailova 10", "Beograd", "11000", "RS"),
-    ("Mini Market Zora", "Kralja Petra 5, Niš", "zora@example.com", "018 444 555", "102345678", "20234567", "Kralja Petra 5", "Niš", "18000", "RS"),
-    ("Pekara Klas", "Cara Dušana 22, Kragujevac", None, "034 111 222", "103456789", "21345678", "Cara Dušana 22", "Kragujevac", "34000", "RS"),
-    ("Restoran Lipa", "Savska 3, Beograd", "lipa@example.com", None, None, None, None, None, None, None),
+    ("Maxi Market d.o.o.", "Bulevar oslobođenja 1, Novi Sad", "nabavka@maxi.example", "+381 21 555 111", "101234567", "08012345", "Bulevar oslobođenja 1", "Novi Sad", "21000", "RS", 30),
+    ("Delikates Prodavnica", "Knez Mihailova 10, Beograd", "info@delikates.example", "+381 11 222 333", "107654321", "17654321", "Knez Mihailova 10", "Beograd", "11000", "RS", 15),
+    ("Mini Market Zora", "Kralja Petra 5, Niš", "zora@example.com", "018 444 555", "102345678", "20234567", "Kralja Petra 5", "Niš", "18000", "RS", 15),
+    ("Pekara Klas", "Cara Dušana 22, Kragujevac", None, "034 111 222", "103456789", "21345678", "Cara Dušana 22", "Kragujevac", "34000", "RS", 0),
+    ("Restoran Lipa", "Savska 3, Beograd", "lipa@example.com", None, None, None, None, None, None, None, None),
 ]
 
 
@@ -5391,7 +5416,7 @@ async def customer_import_template(current_user: User = Depends(require_manager)
     for col in ("D", "E", "F", "I"):  # phone, PIB, registration number, postal code as text keep leading zeros / plus
         for cell in ws[col][1:]:
             cell.number_format = "@"
-    for col, width in zip("ABCDEFGHIJ", (28, 36, 28, 18, 14, 16, 26, 16, 14, 8)):
+    for col, width in zip("ABCDEFGHIJK", (28, 36, 28, 18, 14, 16, 26, 16, 14, 8, 22)):
         ws.column_dimensions[col].width = width
     buf = io.BytesIO()
     wb.save(buf)
@@ -5460,6 +5485,11 @@ async def import_customers(
             errors.append("Država: 2-letter code (RS)")
         if len(values.get("street", "")) > 100 or len(values.get("city", "")) > 100 or len(values.get("postal_code", "")) > 20:
             errors.append("Ulica/grad/poštanski broj: too long")
+        terms = None
+        try:
+            terms = _import_number(values.get("payment_terms_days"), "Valuta plaćanja", integer=True, maximum=365)
+        except ValueError as exc:
+            errors.append(str(exc))
 
         customer = by_pib.get(pib) if pib else None
         if customer is None and name:
@@ -5490,6 +5520,8 @@ async def import_customers(
                 "postal_code": values.get("postal_code", ""), "country": country,
             }
             vals = {k: v for k, v in vals.items() if v}
+            if terms is not None:
+                vals["payment_terms_days"] = terms
             if email:
                 vals["email"] = email
             if pib:
@@ -5591,6 +5623,7 @@ async def create_product(inp: ProductInput, current_user: User = Depends(require
     payload["discount"] = max(0.0, min(100.0, float(payload.get("discount") or 0)))
     payload["discounts"] = normalize_discounts(inp.discounts, payload["discount"])
     payload["additional_discounts"] = normalize_additional_discounts(inp.additional_discounts)
+    payload["sku"] = await _checked_sku(client_id, inp.sku)
     # Fields of modules the client doesn't have are ignored, not rejected: the
     # forms of such a client simply don't show them.
     if await client_has_module(client_id, Module.WAREHOUSE):
@@ -5644,6 +5677,7 @@ async def update_product(product_id: str, inp: ProductInput, current_user: User 
     updated["track_expiry"] = was_tracking if in_track is None else in_track
     if updated["active"] and not was_active and not (updated.get("price_no_vat") or 0) > 0:
         raise HTTPException(status_code=400, detail="Set a price before activating the product")
+    updated["sku"] = existing.get("sku") if inp.sku is None else await _checked_sku(existing["client_id"], inp.sku, exclude_id=product_id)
     if in_barcode is None:
         updated["barcode"] = existing.get("barcode")
     else:
@@ -5860,6 +5894,33 @@ async def update_unit(code: str, inp: UnitUpdate, current_user: User = Depends(r
 
 
 # ---------------- Barcodes ----------------
+def normalize_sku(value: Any) -> Optional[str]:
+    """Product code: letters, digits and - . / _ (max 32), no spaces. Empty -> None. Excel hands 1001 back as 1001.0."""
+    if value is None:
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    code = str(value).strip()
+    if not code:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9\-./_]{1,32}", code):
+        raise ValueError("Product code may only contain letters, digits and - . / _ (max 32 characters)")
+    return code
+
+
+async def _checked_sku(client_id: str, value: Optional[str], exclude_id: Optional[str] = None) -> Optional[str]:
+    """Normalized product code, 409 if another product of the client already has it."""
+    try:
+        code = normalize_sku(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if code:
+        clash = await db.products.find_one({"client_id": client_id, "sku": code}, {"id": 1, "name": 1})
+        if clash and clash["id"] != exclude_id:
+            raise HTTPException(status_code=409, detail=f"Product code already used by product: {clash.get('name', '')}")
+    return code
+
+
 def normalize_barcode(value: Any) -> Optional[str]:
     """Trimmed barcode, None when empty. Raises ValueError for odd characters."""
     if value is None:
@@ -5994,6 +6055,7 @@ IMPORT_MAX_ROWS = 2000
 # Normalized header (lowercase, no diacritics/spaces/punctuation) -> field.
 _IMPORT_HEADERS = {
     "name": "name", "naziv": "name", "nazivproizvoda": "name", "proizvod": "name", "artikal": "name",
+    "sku": "sku", "sifra": "sku", "sifraartikla": "sku", "code": "sku", "productcode": "sku", "kataloskibroj": "sku",
     "barcode": "barcode", "barkod": "barcode", "ean": "barcode",
     "packagebarcode": "package_barcode", "barkodkutije": "package_barcode", "barkodpakovanja": "package_barcode",
     "barkodkutija": "package_barcode", "eankutije": "package_barcode",
@@ -6010,25 +6072,26 @@ _IMPORT_HEADERS = {
     "unit": "unit", "unitofmeasure": "unit", "jedinicamere": "unit", "jedinica": "unit", "mera": "unit",
 }
 _IMPORT_TEMPLATE_HEADERS = [
-    ("name", "Naziv"), ("barcode", "Barkod"), ("manufacturer", "Proizvođač"), ("price_no_vat", "Cena bez PDV"),
+    ("sku", "Šifra"), ("name", "Naziv"), ("barcode", "Barkod"), ("manufacturer", "Proizvođač"), ("price_no_vat", "Cena bez PDV"),
     ("vat_rate", "PDV %"), ("pieces_per_package", "Komada u pakovanju"),
     ("boxes_per_transport", "Transportno pakovanje (komada)"), ("stock_qty", "Stanje (u jedinici mere)"),
     ("track_expiry", "Prati rok (da/ne)"), ("package_barcode", "Barkod kutije"), ("unit", "Jedinica mere"),
 ]
 
 
-# Downloadable example: includes a product without a barcode (matched by name)
+# Downloadable example: includes a product without a barcode (matched by name). The codes say PRIMER so that
+# example rows left in by mistake never match (and overwrite) a real product by its code.
 # and a text price with a comma, both of which the import accepts.
 _IMPORT_EXAMPLE_ROWS = [
-    ("Jaffa keks 150g", "8601000000018", "Jaffa", 46.5, 20, 12, 48, 240, "ne", "8601000100011", "kom"),
-    ("Plazma keks 300g", "8601000000025", "Bambi", 189.9, 20, 10, 40, 120, "ne", "8601000100028", "kom"),
-    ("Smoki 50g", None, "Bambi", 39, 20, 24, 96, 0, "ne", None, "kom"),
-    ("Mleko 2.8% 1l", "8601000000049", "Imlek", "124,5", 10, 12, 72, 360, "da", "8601000100042", "kom"),
-    ("Jogurt 2.8% 1l", "8601000000056", "Imlek", 118, 10, 12, 72, 300, "da", None, "kom"),
-    ("Ulje suncokretovo 1l", "8601000000063", "Dijamant", 259, 20, 12, 60, 180, "ne", None, "kom"),
-    ("Brašno T-500 1kg", "8601000000070", "Mlin", "79,9", 10, 10, 100, 500, "ne", None, "kom"),
-    ("Kafa Grand 200g", "8601000000087", "Strauss", 299, 20, 12, 48, None, "ne", None, "kom"),
-    ("Sir kačkavalj (po kg)", "8601000000094", "Mlekara", 1100, 10, 0, 0, "25,5", "ne", None, "kg"),
+    ("PRIMER-1", "Jaffa keks 150g", "8601000000018", "Jaffa", 46.5, 20, 12, 48, 240, "ne", "8601000100011", "kom"),
+    ("PRIMER-2", "Plazma keks 300g", "8601000000025", "Bambi", 189.9, 20, 10, 40, 120, "ne", "8601000100028", "kom"),
+    ("PRIMER-3", "Smoki 50g", None, "Bambi", 39, 20, 24, 96, 0, "ne", None, "kom"),
+    ("PRIMER-4", "Mleko 2.8% 1l", "8601000000049", "Imlek", "124,5", 10, 12, 72, 360, "da", "8601000100042", "kom"),
+    ("PRIMER-5", "Jogurt 2.8% 1l", "8601000000056", "Imlek", 118, 10, 12, 72, 300, "da", None, "kom"),
+    ("PRIMER-6", "Ulje suncokretovo 1l", "8601000000063", "Dijamant", 259, 20, 12, 60, 180, "ne", None, "kom"),
+    ("PRIMER-7", "Brašno T-500 1kg", "8601000000070", "Mlin", "79,9", 10, 10, 100, 500, "ne", None, "kom"),
+    ("PRIMER-8", "Kafa Grand 200g", "8601000000087", "Strauss", 299, 20, 12, 48, None, "ne", None, "kom"),
+    ("PRIMER-9", "Sir kačkavalj (po kg)", "8601000000094", "Mlekara", 1100, 10, 0, 0, "25,5", "ne", None, "kg"),
 ]
 
 
@@ -6094,10 +6157,10 @@ async def product_import_template(
         ws.append([row[i] for i in keep])
     for pos, i in enumerate(keep, start=1):
         letter = ws.cell(row=1, column=pos).column_letter
-        if _IMPORT_TEMPLATE_HEADERS[i][0] in ("barcode", "package_barcode"):  # text keeps leading zeros
+        if _IMPORT_TEMPLATE_HEADERS[i][0] in ("sku", "barcode", "package_barcode"):  # text keeps leading zeros
             for cell in ws[letter][1:]:
                 cell.number_format = "@"
-        ws.column_dimensions[letter].width = (32, 18, 22, 14, 8, 20, 30, 22, 18, 18, 16)[i]
+        ws.column_dimensions[letter].width = (12, 32, 18, 22, 14, 8, 20, 30, 22, 18, 18, 16)[i]
     buf = io.BytesIO()
     wb.save(buf)
     return Response(
@@ -6114,7 +6177,7 @@ async def import_products(
     client_id: Optional[str] = Query(None),
     current_user: User = Depends(require_manager),
 ):
-    """Excel import. Rows are matched to existing products by barcode, else by
+    """Excel import. Rows are matched to existing products by product code, then barcode, else by
     exact name; empty cells leave stored values alone. dry_run (default) only
     reports what would happen; a bad row never blocks the good ones."""
     target_client = await resolve_write_client_id(current_user, client_id)
@@ -6140,17 +6203,19 @@ async def import_products(
     disabled = await _import_disabled_fields(target_client)
     ignored_columns = sorted({f for f in columns.values() if f in disabled})
     columns = {idx: f for idx, f in columns.items() if f not in disabled}
-    if "name" not in columns.values() and "barcode" not in columns.values():
-        raise HTTPException(status_code=400, detail="Missing a 'Naziv' (name) or 'Barkod' (barcode) column")
+    if not {"name", "barcode", "sku"} & set(columns.values()):
+        raise HTTPException(status_code=400, detail="Missing a 'Naziv' (name), 'Šifra' (code) or 'Barkod' (barcode) column")
     body = [(i + 2, r) for i, r in enumerate(raw_rows[1:]) if any(c not in (None, "") for c in r)]
     if len(body) > IMPORT_MAX_ROWS:
         raise HTTPException(status_code=400, detail=f"Too many rows (max {IMPORT_MAX_ROWS})")
 
     existing = await db.products.find({"client_id": target_client}, {"_id": 0}).to_list(None)
+    by_sku = {p["sku"]: p for p in existing if p.get("sku")}
     by_barcode = {p["barcode"]: p for p in existing if p.get("barcode")}
     by_package = {p["package_barcode"]: p for p in existing if p.get("package_barcode")}
     by_name = {p["name"].strip().lower(): p for p in existing if p.get("name")}
     seen_barcodes: Dict[str, int] = {}
+    seen_skus: Dict[str, int] = {}
     seen_ids: Dict[str, int] = {}
     units_by_code: Dict[str, dict] = {}
     unit_lookup: Dict[str, dict] = {}
@@ -6164,6 +6229,11 @@ async def import_products(
         errors: List[str] = []
         parsed: Dict[str, Any] = {}
         name = str(values.get("name") or "").strip()
+        try:
+            sku = normalize_sku(values.get("sku"))
+        except ValueError as exc:
+            sku = None
+            errors.append(str(exc))
         try:
             code = normalize_barcode(values.get("barcode"))
         except ValueError as exc:
@@ -6198,7 +6268,9 @@ async def import_products(
             else:
                 errors.append("Prati rok must be da or ne")
 
-        product = by_barcode.get(code) if code else None
+        product = by_sku.get(sku) if sku else None
+        if product is None and code:
+            product = by_barcode.get(code)
         if product is None and package_code:
             product = by_package.get(package_code)
         if product is None and name:
@@ -6270,6 +6342,15 @@ async def import_products(
         final_box = package_code or (product or {}).get("package_barcode")
         if final_piece and final_piece == final_box:
             errors.append("Piece and box barcode must differ")
+        if sku:
+            if sku in seen_skus:
+                errors.append(f"Product code repeated (row {seen_skus[sku]})")
+            owner = by_sku.get(sku)
+            if owner and (product is None or owner["id"] != product["id"]):
+                errors.append("Product code belongs to another product")
+            if product is not None and product.get("sku") not in (None, "", sku):
+                errors.append("Product already has a different product code")
+            seen_skus.setdefault(sku, row_no)
         if product is not None and product["id"] in seen_ids:
             errors.append(f"Same product repeated (row {seen_ids[product['id']]})")
         if product is None and not name:
@@ -6296,6 +6377,7 @@ async def import_products(
         entry = {
             "row": row_no,
             "name": name or (product or {}).get("name", ""),
+            "sku": sku or (product or {}).get("sku"),
             "barcode": code,
             "package_barcode": package_code,
             "action": "error" if errors else ("update" if product else "create"),
@@ -6306,6 +6388,7 @@ async def import_products(
             entry["_values"] = {
                 **parsed,
                 **({"name": name} if name else {}),
+                **({"sku": sku} if sku else {}),
                 **({"barcode": code} if code else {}),
                 **({"package_barcode": package_code} if package_code else {}),
             }
@@ -6512,6 +6595,7 @@ async def _resolve_order_lines(client_id: str, inp: "OrderInput") -> tuple[dict,
         items.append(OrderItem(
             product_id=product["id"],
             name=product["name"],
+            sku=product.get("sku") or None,
             image=product.get("image", ""),
             manufacturer=product.get("manufacturer", ""),
             price_no_vat=product.get("price_no_vat", 0),
@@ -6543,6 +6627,7 @@ async def create_order(inp: OrderInput, current_user: User = Depends(require_ord
         client_id=client_id,
         customer_id=customer["id"],
         customer_name=customer["name"],
+        payment_terms_days=customer.get("payment_terms_days"),
         items=items,
         created_by_user_id=current_user.id,
         created_by_name=current_user.name,
@@ -6575,6 +6660,7 @@ async def update_order(order_id: str, inp: OrderInput, current_user: User = Depe
         {"$set": {
             "customer_id": customer["id"],
             "customer_name": customer["name"],
+            "payment_terms_days": customer.get("payment_terms_days"),
             "items": [i.dict() for i in items],
             "updated_at": now_iso(),
         }, "$inc": {"items_rev": 1}},
@@ -9207,7 +9293,13 @@ async def _einvoice_context(order_id: str, user: User, dates: Optional[EinvoiceD
                 problems.append(field)
     due_date = dates.due_date
     if not due_date and "issue_date" not in problems:
-        due_date = (date.fromisoformat(issue_date) + timedelta(days=int(cfg.get("payment_terms_days", 15)))).isoformat()
+        # The customer's payment terms (as on the order, else the customer's current ones), else the SEF default.
+        terms = order.get("payment_terms_days")
+        if terms is None:
+            terms = customer.get("payment_terms_days")
+        if terms is None:
+            terms = cfg.get("payment_terms_days", 15)
+        due_date = (date.fromisoformat(issue_date) + timedelta(days=int(terms))).isoformat()
     if "issue_date" not in problems and issue_date != today.isoformat():
         problems.append("issue_date_not_today")  # SEF refuses an issue date that is not today's (to be confirmed on demo)
     if _status_value(order) != OrderStatus.SHIPPED.value and not direct:

@@ -229,6 +229,7 @@ export default function WarehousePage() {
                   {selected.items.map((item) => (
                     <tr key={item.product_id} className="border-b border-border last:border-0">
                       <td className="px-2 py-2 font-semibold text-onSurface">
+                        {item.sku && <span className="mr-2 font-mono text-xs font-normal text-muted">{item.sku}</span>}
                         {item.name}
                         {!!item.pieces_per_package && (
                           <span className="block text-xs font-normal text-muted">

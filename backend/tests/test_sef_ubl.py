@@ -194,3 +194,14 @@ def test_bad_dates_are_rejected():
     with pytest.raises(sef.InvoiceDataError) as err:
         _xml(issue_date="10.11.2026")
     assert err.value.problems == ["issue_date"]
+
+
+def test_product_code_goes_on_the_line_as_the_sellers_id():
+    order = _order()
+    order["items"][0]["sku"] = "MLK-001"
+    root = ET.fromstring(_xml(order=order).encode("utf-8"))
+    rows = root.findall("cac:InvoiceLine", NS)
+    item = rows[0].find("cac:Item", NS)
+    assert [c.tag.split("}")[1] for c in item] == ["Name", "SellersItemIdentification", "ClassifiedTaxCategory"]
+    assert item.find("cac:SellersItemIdentification/cbc:ID", NS).text == "MLK-001"
+    assert rows[1].find("cac:Item/cac:SellersItemIdentification", NS) is None  # no code, no element

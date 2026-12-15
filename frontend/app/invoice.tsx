@@ -20,7 +20,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
 import { api, Order } from "@/src/api";
-import { buildInvoiceText, buildInvoiceHtml } from "@/src/invoice";
+import { buildInvoiceText, buildInvoiceHtml, invoiceDueDate, invoiceTerms } from "@/src/invoice";
+import { customerAddress as addressOf, paymentTermsText } from "@/src/components/CustomerInfoSheet";
 import { lineQtyLabel, perUnit } from "@/src/utils/units";
 import { computeTotals, effectiveDiscountPct, effectiveQty, invoiceLines, isShipped, lineNet, money } from "@/src/calc";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
@@ -39,6 +40,7 @@ export default function InvoiceScreen() {
   const [customerPib, setCustomerPib] = useState<string>("");
   const [customerPhone, setCustomerPhone] = useState<string>("");
   const [customerAddress, setCustomerAddress] = useState<string>("");
+  const [customerTerms, setCustomerTerms] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     if (!id) {
@@ -55,7 +57,8 @@ export default function InvoiceScreen() {
       setCustomerEmail(c?.email || "");
       setCustomerPib(c?.pib || "");
       setCustomerPhone(c?.phone || "");
-      setCustomerAddress(c?.address || "");
+      setCustomerAddress(c ? addressOf(c) : "");
+      setCustomerTerms(c?.payment_terms_days ?? null);
     } finally {
       setLoading(false);
     }
@@ -65,7 +68,9 @@ export default function InvoiceScreen() {
     load();
   }, [load]);
 
-  const contact = { pib: customerPib, phone: customerPhone, address: customerAddress, email: customerEmail };
+  const contact = { pib: customerPib, phone: customerPhone, address: customerAddress, email: customerEmail, payment_terms_days: customerTerms };
+  const terms = order ? invoiceTerms(order, contact) : null;
+  const due = order ? invoiceDueDate(order, contact) : null;
 
   const copy = async () => {
     if (!order) return;
@@ -155,12 +160,14 @@ export default function InvoiceScreen() {
                 {order.invoiced_at ? (
                   <>
                     <Row label={t("invoiceDate")} value={dayjs(order.invoiced_at).format("DD.MM.YYYY")} bold />
+                    {!!due && <Row label={t("dueDate")} value={due} bold />}
                     <Row label={t("orderDate")} value={dayjs(order.created_at).format("DD.MM.YYYY HH:mm")} />
                   </>
                 ) : (
                   <Row label={t("date")} value={dayjs(order.created_at).format("DD.MM.YYYY HH:mm")} />
                 )}
                 {!!customerEmail && <Row label={t("email")} value={customerEmail} />}
+                {terms != null && <Row label={t("paymentTerms")} value={paymentTermsText(terms, t)} />}
               </View>
 
               <View style={styles.divider} />
@@ -168,6 +175,7 @@ export default function InvoiceScreen() {
               {invoiceLines(order).map((it, i) => (
                 <View key={i} style={styles.item} testID={`invoice-item-${i}`}>
                   <Text style={styles.itemName}>{i + 1}. {it.name}</Text>
+                  {!!it.sku && <Row label={t("productSku")} value={it.sku} />}
                   {!!it.manufacturer && <Row label={t("manufacturer")} value={it.manufacturer} />}
                   <Row label={t("priceNoVat")} value={`${money(it.price_no_vat ?? 0)}${perUnit(it)}`} />
                   <Row label={t("orderedPieces")} value={lineQtyLabel(effectiveQty(it, isShipped(order)), it)} />

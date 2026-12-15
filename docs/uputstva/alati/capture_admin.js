@@ -149,7 +149,7 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
     await page.getByRole('button', { name: 'Novi proizvod' }).click(); await wait(900);
     await shot(page, O + 'a10-novi-proizvod.png', [
       await union(page, [{ text: 'Slika proizvoda', exact: true }, { text: 'Nema slike', exact: true }]).then((b) => ({ sel: b, n: 1, pad: 8 })),
-      await union(page, [{ text: 'Ime', exact: true, nth: 0 }, { text: 'Proizvođač', exact: true }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 40 } }, n: 2, pad: 4, badge: 'right' })),
+      await union(page, [{ text: 'Šifra', exact: true, nth: 0 }, { text: 'Ime', exact: true, nth: 0 }, { text: 'Proizvođač', exact: true }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 40 } }, n: 2, pad: 4, badge: 'right' })),
       await union(page, [{ text: 'Cena (bez PDV-a)', exact: true }, { text: 'PDV (%)', exact: true }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 40 } }, n: 3, pad: 4, badge: 'right' })),
       await union(page, [{ text: 'Podrazumevani popust (%)', exact: true }, { text: 'ili unesite:', exact: false }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 30 } }, n: 4, pad: 4, badge: 'right' })),
       await union(page, [{ text: 'Opcije dodatnog popusta (%)', exact: true }, { text: '15%', exact: true, nth: 1 }]).then((b) => ({ sel: b, n: 5, pad: 6, badge: 'right' })),
@@ -158,7 +158,7 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
       { sel: { text: 'Aktivan (vidljiv komercijalistima)', exact: false }, n: 8, pad: 6, badge: 'right' },
       { sel: { text: 'Prati rok trajanja', exact: false }, n: 9, pad: 6, badge: 'right' },
       { sel: btn('Kreiraj proizvod'), n: 10, pad: 4 },
-    ], clipTop(1230));
+    ], clipTop(1330));
   });
 
   await step('import', async () => {

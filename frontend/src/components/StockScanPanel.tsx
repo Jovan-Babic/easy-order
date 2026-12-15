@@ -194,7 +194,7 @@ export function StockScanPanel({ mode }: Props) {
     const q = search.trim().toLowerCase();
     if (!q) return [];
     return products
-      .filter((p) => p.name.toLowerCase().includes(q) || (p.manufacturer || "").toLowerCase().includes(q))
+      .filter((p) => p.name.toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q) || (p.manufacturer || "").toLowerCase().includes(q))
       .slice(0, 6);
   }, [products, search]);
 
@@ -630,7 +630,7 @@ function LinkPicker({ products, onPick }: { products: Product[]; onPick: (p: Pro
   const [q, setQ] = useState("");
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return products.filter((p) => !s || p.name.toLowerCase().includes(s)).slice(0, 30);
+    return products.filter((p) => !s || p.name.toLowerCase().includes(s) || (p.sku || "").toLowerCase().includes(s)).slice(0, 30);
   }, [products, q]);
   return (
     <View style={{ flex: 1, marginVertical: spacing.md }}>
@@ -648,6 +648,7 @@ function LinkPicker({ products, onPick }: { products: Product[]; onPick: (p: Pro
         renderItem={({ item }) => (
           <Pressable style={styles.match} onPress={() => onPick(item)}>
             <Text style={styles.matchName}>
+              {item.sku ? `${item.sku} · ` : ""}
               {item.name}
               {item.barcode ? `  (${item.barcode})` : ""}
             </Text>

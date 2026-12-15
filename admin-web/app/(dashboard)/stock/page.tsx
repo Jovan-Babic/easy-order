@@ -12,6 +12,7 @@ type Product = {
   id: string;
   name: string;
   manufacturer?: string;
+  sku?: string | null;
   barcode?: string | null;
   package_barcode?: string | null;
   boxes_per_transport?: number;
@@ -174,7 +175,7 @@ export default function StockPage() {
 
   const filtered = products.filter((p) => {
     const q = search.trim().toLowerCase();
-    return !q || p.name.toLowerCase().includes(q) || (p.manufacturer ?? "").toLowerCase().includes(q) || (p.barcode ?? "").toLowerCase().includes(q) || (p.package_barcode ?? "").toLowerCase().includes(q);
+    return !q || p.name.toLowerCase().includes(q) || (p.sku ?? "").toLowerCase().includes(q) || (p.manufacturer ?? "").toLowerCase().includes(q) || (p.barcode ?? "").toLowerCase().includes(q) || (p.package_barcode ?? "").toLowerCase().includes(q);
   });
 
   const tracked = panel?.product.track_expiry === true;
@@ -263,6 +264,7 @@ export default function StockPage() {
             {filtered.map((p) => (
               <tr key={p.id} className="border-b border-border last:border-0">
                 <td className="px-4 py-3 font-semibold text-onSurface">
+                  {p.sku && <span className="mr-2 font-mono text-xs font-normal text-muted">{p.sku}</span>}
                   {p.name}
                   {p.manufacturer && <span className="block text-xs font-normal text-muted">{p.manufacturer}</span>}
                 </td>

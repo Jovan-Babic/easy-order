@@ -48,3 +48,22 @@ export function last12MonthsStart(now = new Date()): string {
   const d = new Date(now.getFullYear(), now.getMonth() - 11, 1);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`;
 }
+
+/** A customer's payment terms: null -> "-", 0 -> "Odmah", 30 -> "30 dana". */
+export function paymentTermsLabel(
+  days: number | null | undefined,
+  t: (key: "paymentTermsNow" | "paymentTermsDaysN") => string
+): string {
+  if (days == null) return "-";
+  return days === 0 ? t("paymentTermsNow") : t("paymentTermsDaysN").replace("{n}", String(days));
+}
+
+/** Due date of an invoice: the invoice date (a timestamp, local day) plus the payment terms. */
+export function dueDateOf(invoicedAt: string | null | undefined, days: number | null | undefined): Date | null {
+  if (!invoicedAt || days == null) return null;
+  const d = toDate(invoicedAt);
+  if (!d) return null;
+  const due = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  due.setDate(due.getDate() + days);
+  return due;
+}

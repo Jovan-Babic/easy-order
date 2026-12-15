@@ -12,7 +12,7 @@ Easy Order je aplikacija u kojoj kod kupca primate porudžbinu: izaberete kupca,
 > **Ukratko – jedna porudžbina u 5 koraka**
 >
 > 1. **Izaberi kupca** (zeleno polje na vrhu).
-> 2. **Nađi artikal** – pretraga po nazivu, proizvođaču ili barkodu.
+> 2. **Nađi artikal** – pretraga po nazivu, šifri, proizvođaču ili barkodu.
 > 3. **Upiši količinu** i po potrebi izaberi **dodatni popust**.
 > 4. Dole pritisni **Potvrdi**, proveri spisak i ponovo **Potvrdi**.
 > 5. Na ekranu **Faktura** pošalji narudžbenicu kupcu (email, PDF ili kopiraj).
@@ -76,7 +76,7 @@ Posle prijave otvara se ekran **Porudžbina**. Na dnu ekrana su kartice: **Porud
 ![Glavni ekran](slike/komercijalista/03-glavni-ekran.png)
 
 1. **Izaberi kupca** – za koga pravite porudžbinu. Dok kupac nije izabran, porudžbina ne može da se potvrdi.
-2. **Pretraga** – kucajte deo naziva artikla ili proizvođača.
+2. **Pretraga** – kucajte deo naziva artikla, šifru artikla ili proizvođača.
 3. **Barkod** – otvara kameru: skenirate barkod sa artikla i aplikacija odmah prikaže taj artikal.
 4. **Proizvođači** – brzi filter: dodirnite proizvođača da vidite samo njegove artikle, **Svi** vraća ceo katalog.<!-- modul: focus --> Ispred proizvođača stoji i narandžasti čip **Fokus** (odeljak 5).<!-- /modul -->
 5. **Kartica artikla** – ovde unosite količinu i popust (objašnjeno u odeljku 4).
@@ -98,6 +98,34 @@ Kupca možete da promenite bilo kada pre potvrde, uneti artikli ostaju.
 
 > Kupca ne vidite na spisku? Kupce dodaje administrator. Javite mu naziv, PIB i adresu kupca.
 
+### Podaci o kupcu
+
+Osnovne podatke o kupcu vidite bez ulaska u porudžbinu. Na spisku kupaca svaki red ima ikonicu **i**:
+
+![Ikonica i na spisku kupaca](slike/komercijalista/30-lista-kupaca-info.png)
+
+1. **i** – otvara podatke tog kupca (spisak ostaje otvoren iza njih).
+
+Kada je kupac izabran, ista ikonica stoji desno od njegovog imena:
+
+![Podaci o izabranom kupcu i pretraga po šifri](slike/komercijalista/31-sifra-pretraga.png)
+
+1. **i** – podaci o izabranom kupcu.
+2. **Pretraga** – radi i po šifri artikla (ovde „1002“).
+3. **Šifra** artikla, ispod naziva.
+
+Podaci o kupcu:
+
+![Podaci o kupcu](slike/komercijalista/32-podaci-o-kupcu.png)
+
+- **Adresa** – ulica i mesto. Dodir otvara mapu.
+- **Telefon** – dodir poziva kupca.
+- **Email** – dodir otvara novu poruku.
+- **Valuta plaćanja** – za koliko dana kupac plaća fakturu („Odmah“ = plaća odmah, „Nije određena“ = administrator je nije upisao).
+- **PIB**.
+
+Podatke o kupcu upisuje i menja administrator. Ako nešto nije tačno, javite mu.
+
 ---
 
 ## 4. Kartica artikla – šta znači koje polje
@@ -111,6 +139,8 @@ Kupca možete da promenite bilo kada pre potvrde, uneti artikli ostaju.
 5. **Dodatni popust** – popust koji vi birate (samo iz ponuđenih vrednosti).
 6. **Naručeno komada** – ovde upisujete količinu.
 7. **Ukupan popust** – zbir popusta dobavljača i dodatnog popusta, sa njim se računa cena.
+
+Ako je firma upisala **šifru** artikla, ona stoji ispod naziva (slika u odeljku 3) i po njoj možete da tražite artikal.
 
 ---
 
@@ -232,7 +262,7 @@ Otvara se spisak za proveru: svaki artikal sa količinom i popustima.
 
 ## 7. Faktura (narudžbenica) – slanje kupcu
 
-Posle potvrde otvara se ekran **Faktura** sa svim podacima kupca, stavkama i ukupnim iznosom.
+Posle potvrde otvara se ekran **Faktura** sa svim podacima kupca, stavkama i ukupnim iznosom. Ako kupac ima upisanu **valutu plaćanja**, i ona je na fakturi, a kada roba bude poslata i faktura dobije datum, tu je i **datum dospeća** (datum fakture + valuta). Kod stavki je i šifra artikla.
 
 ![Faktura](slike/komercijalista/13-faktura.png)
 

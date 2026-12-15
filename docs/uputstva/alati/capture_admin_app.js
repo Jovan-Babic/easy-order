@@ -31,7 +31,8 @@ const P = (k) => seed.products[k];
   await shot(page, O + 'm03-proizvod-forma.png', [
     { sel: { testid: 'pick-image-button' }, n: 1, pad: 4 },
     { sel: { testid: 'form-name' }, n: 2, pad: 4, badge: 'right' },
-    { sel: { box: { x: 16, y: 338, width: 358, height: 72 } }, n: 3, pad: 4, badge: 'right' }, // Cena bez PDV-a (the label's own box is not reliable here)
+    { sel: { testid: 'form-sku' }, n: 3, pad: 4, badge: 'right' },
+    await page.getByTestId('form-sku').boundingBox().then((b) => ({ sel: { box: { x: 16, y: b.y + b.height + 90, width: 358, height: 72 } }, n: 4, pad: 4, badge: 'right' })), // Cena bez PDV-a, under the code and the manufacturer (the label's own box is not reliable here)
   ]);
   await top(page.getByText('Rabati (%)', { exact: true })); await wait(600);
   await shot(page, O + 'm04-proizvod-forma-2.png', [
@@ -45,11 +46,13 @@ const P = (k) => seed.products[k];
   await page.getByTestId('segment-customers').click(); await wait(1000);
   await page.getByTestId('fab-add').click(); await wait(1000);
   await page.getByTestId('form-name').fill('Pekara Zlatni klas'); await wait(300);
+  await page.getByTestId('form-save-button').evaluate((el) => el.scrollIntoView({ block: 'end' })); await wait(600);
   await shot(page, O + 'm06-kupac-forma.png', [
     { sel: { testid: 'form-name' }, n: 1, pad: 4 },
-    { sel: { text: 'PIB', exact: true }, n: 2, pad: 4, badge: 'right' },
-    { sel: { testid: 'form-phone' }, n: 3, pad: 4, badge: 'right' },
-    { sel: { testid: 'form-save-button' }, n: 4, pad: 4 },
+    { sel: { testid: 'form-payment-terms' }, n: 2, pad: 4, badge: 'right' },
+    { sel: { text: 'PIB', exact: true }, n: 3, pad: 4, badge: 'right' },
+    { sel: { testid: 'form-phone' }, n: 4, pad: 4 },
+    { sel: { testid: 'form-save-button' }, n: 5, pad: 4 },
   ]);
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

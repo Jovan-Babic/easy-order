@@ -29,6 +29,7 @@ import { LangToggle } from "@/src/components/LangToggle";
 import { GuideButton } from "@/src/components/GuideButton";
 import { Button } from "@/src/components/Button";
 import { BarcodeScanner } from "@/src/components/BarcodeScanner";
+import { CustomerInfoSheet, customerAddress } from "@/src/components/CustomerInfoSheet";
 import { LOGOUT } from "@/constants/testIds";
 import { cleanQtyInput, displaySymbol, formatQty, formatQtyWithUnit, isCountUnit, lineUnit, parseQty, unitOf, useUnits } from "@/src/utils/units";
 
@@ -68,6 +69,7 @@ function OrderCatalogScreen() {
   const [confirmingOrder, setConfirmingOrder] = useState(false);
   const [search, setSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
+  const [infoFor, setInfoFor] = useState<Customer | null>(null);
   const [focusOnly, setFocusOnly] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [manuFilter, setManuFilter] = useState<string>("__all__");
@@ -154,6 +156,7 @@ function OrderCatalogScreen() {
       const matchSearch =
         !q ||
         p.name.toLowerCase().includes(q) ||
+        (p.sku || "").toLowerCase().includes(q) ||
         (p.manufacturer || "").toLowerCase().includes(q) ||
         (p.barcode || "").toLowerCase() === q;
       return matchManu && matchSearch;
@@ -278,25 +281,38 @@ function OrderCatalogScreen() {
             </Pressable>
           </View>
         )}
-        <Pressable
-          testID="customer-picker-button"
-          style={styles.customerBtn}
-          onPress={() => setPicking(true)}
-        >
-          <Ionicons name="business-outline" size={20} color={colors.brand} />
-          <Text
-            style={[styles.customerBtnText, !selected && { color: colors.muted }]}
-            numberOfLines={1}
+        <View style={styles.customerRow}>
+          <Pressable
+            testID="customer-picker-button"
+            style={[styles.customerBtn, { flex: 1 }]}
+            onPress={() => setPicking(true)}
           >
-            {selected ? selected.name : t("selectCustomer")}
-          </Text>
-          <Ionicons name="chevron-down" size={18} color={colors.muted} />
-        </Pressable>
+            <Ionicons name="business-outline" size={20} color={colors.brand} />
+            <Text
+              style={[styles.customerBtnText, !selected && { color: colors.muted }]}
+              numberOfLines={1}
+            >
+              {selected ? selected.name : t("selectCustomer")}
+            </Text>
+            <Ionicons name="chevron-down" size={18} color={colors.muted} />
+          </Pressable>
+          {selected && (
+            <Pressable
+              testID="customer-info-button"
+              style={styles.customerInfoBtn}
+              onPress={() => setInfoFor(selected)}
+              accessibilityLabel={t("customerInfo")}
+              hitSlop={6}
+            >
+              <Ionicons name="information-circle-outline" size={26} color={colors.brand} />
+            </Pressable>
+          )}
+        </View>
         <View style={styles.productSearchBox}>
           <Ionicons name="search" size={18} color={colors.muted} />
           <TextInput
             testID="product-search-input"
-            placeholder={`${t("products")} / ${t("manufacturer")}`}
+            placeholder={`${t("products")} / ${t("productSku")} / ${t("manufacturer")}`}
             placeholderTextColor={colors.muted}
             value={productSearch}
             onChangeText={setProductSearch}
@@ -479,6 +495,12 @@ function OrderCatalogScreen() {
                     </Pressable>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.pName}>{p.name}</Text>
+                      {!!p.sku && (
+                        <View style={styles.skuBox} testID={`product-sku-${p.id}`}>
+                          <Text style={styles.skuLabel}>{t("productSku")}</Text>
+                          <Text style={styles.skuValue}>{p.sku}</Text>
+                        </View>
+                      )}
                       {!!p.manufacturer && (
                         <Text style={styles.pManufacturer}>{p.manufacturer}</Text>
                       )}
@@ -615,16 +637,28 @@ function OrderCatalogScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.custName}>{item.name}</Text>
-                  {!!item.address && <Text style={styles.custSub} numberOfLines={1}>{item.address}</Text>}
+                  {!!customerAddress(item) && <Text style={styles.custSub} numberOfLines={1}>{customerAddress(item)}</Text>}
                 </View>
                 {selected?.id === item.id && (
                   <Ionicons name="checkmark-circle" size={22} color={colors.brand} />
                 )}
+                <Pressable
+                  testID={`customer-info-${item.id}`}
+                  onPress={() => setInfoFor(item)}
+                  hitSlop={8}
+                  accessibilityLabel={t("customerInfo")}
+                  style={{ paddingLeft: spacing.sm }}
+                >
+                  <Ionicons name="information-circle-outline" size={24} color={colors.muted} />
+                </Pressable>
               </Pressable>
             )}
           />
         </View>
       </Modal>
+
+      {/* After the picker: opened from a picker row it must stack on top of it. */}
+      <CustomerInfoSheet customer={infoFor} onClose={() => setInfoFor(null)} />
 
       <Modal
         visible={!!additionalDiscountPickerFor}
@@ -821,6 +855,29 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   customerBtnText: { flex: 1, fontSize: font.lg, fontWeight: "700", color: colors.brand },
+  customerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  customerInfoBtn: {
+    backgroundColor: colors.brandSecondary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+  },
+  skuBox: {
+    flexDirection: "row",
+    alignSelf: "flex-start",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    marginTop: 2,
+    marginBottom: spacing.xs,
+    backgroundColor: colors.surface,
+  },
+  skuLabel: { fontSize: font.sm, color: colors.muted },
+  skuValue: { fontSize: font.sm, fontWeight: "700", color: colors.onSurface, fontVariant: ["tabular-nums"] },
   productSearchBox: {
     flexDirection: "row",
     alignItems: "center",

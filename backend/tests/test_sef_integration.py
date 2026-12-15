@@ -1,6 +1,7 @@
 """SEF module (phase S3) end to end against a fake SEF (tests/fake_sef.py).
 The API server must run with SEF_BASE_URL=http://127.0.0.1:8765 (CI sets it); otherwise these tests skip."""
 import uuid
+from datetime import date, timedelta
 
 import pytest
 
@@ -304,3 +305,22 @@ def test_shipped_order_with_an_invoice_cannot_change_status():
     assert S.admin.post(f"{API}/orders/{order['id']}/einvoice", json={}).status_code == 200
     r = S.admin.post(f"{API}/orders/{order['id']}/status", json={"status": "new", "note": "vraćam"})
     assert r.status_code == 409
+
+
+def test_due_date_follows_the_customers_payment_terms():
+    _set_key(payment_terms_days=15)
+    customer = S.admin.post(f"{API}/customers", json={
+        "name": "TEST_Sef_Valuta", "pib": "100000000", "registration_number": "12345678",
+        "street": "Ulica 5", "city": "Novi Sad", "postal_code": "21000", "payment_terms_days": 45,
+    }).json()
+    order = _shipped_order("Valuta", customer)
+    assert order["payment_terms_days"] == 45  # snapshot on the order
+    out = _preview(order["id"], include_xml=True)
+    issue = date.fromisoformat(out["issue_date"])
+    assert out["due_date"] == (issue + timedelta(days=45)).isoformat()
+    # A later change of the customer's terms does not move the order's due date.
+    S.admin.put(f"{API}/customers/{customer['id']}", json={"name": customer["name"], "payment_terms_days": 5})
+    assert _preview(order["id"])["due_date"] == (issue + timedelta(days=45)).isoformat()
+    # A customer without terms falls back to the SEF default.
+    plain = _shipped_order("Valuta2")
+    assert _preview(plain["id"])["due_date"] == (issue + timedelta(days=15)).isoformat()

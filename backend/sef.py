@@ -220,6 +220,8 @@ def build_invoice_xml(
             _cbc(charge, "BaseAmount", _money(line["gross"]), currencyID=CURRENCY)
         product = _cac(row, "Item")
         _cbc(product, "Name", (item.get("name") or "").strip()[:200])
+        if (item.get("sku") or "").strip():  # the seller's product code (šifra artikla)
+            _cbc(_cac(product, "SellersItemIdentification"), "ID", item["sku"].strip())
         _tax_category(product, "ClassifiedTaxCategory", line["vat_rate"])
         price = _cac(row, "Price")
         _cbc(price, "PriceAmount", f"{float(item.get('price_no_vat') or 0):.4f}".rstrip("0").rstrip(".") or "0", currencyID=CURRENCY)

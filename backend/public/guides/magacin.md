@@ -162,7 +162,7 @@ Kad stigne roba od dobavljača, upišite je na stanje: **Magacin** → **Prijem*
 ![Prijem](slike/magacin/07-prijem.png)
 
 1. **Skeniraj barkod** – otvara kameru (objašnjeno niže).
-2. **Pretraga** – kucajte deo naziva artikla i dodirnite ga u spisku koji se pojavi. Svaki dodir dodaje jedan komad.
+2. **Pretraga** – kucajte deo naziva ili šifru artikla i dodirnite ga u spisku koji se pojavi. Svaki dodir dodaje jedan komad.
 3. **Knjižno: 434 kom → 554** – trenutno stanje u sistemu i stanje posle ovog prijema.
 4. **Količina** – upišite koliko je stiglo (ovde 120). Strelica **×** uklanja stavku sa spiska.
 5. **Napomena** – nije obavezna, korisno je upisati dobavljača ili broj otpremnice.
@@ -329,7 +329,7 @@ Poslata porudžbina se ne menja. Javite se administratoru firme koji će zatraž
 
 <!-- modul: stock -->
 **Barkod se ne skenira.**
-Dodajte svetla, držite telefon mirno i približite ga. Ako ne ide, artikal potražite po nazivu u pretrazi.
+Dodajte svetla, držite telefon mirno i približite ga. Ako ne ide, artikal potražite po nazivu ili šifri u pretrazi.
 
 **Artikal nema barkod ili je barkod nepoznat.**
 Izaberite **Dodaj novi artikal** ili **Poveži sa postojećim artiklom** (odeljak 5).

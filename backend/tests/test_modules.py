@@ -192,7 +192,7 @@ def test_downloaded_template_headers_are_recognized(api_client):
     ws = wb.active
     for row in ws.iter_rows(min_row=2):
         for cell in row:  # fresh codes/names so nothing collides with existing data
-            if isinstance(cell.value, str) and cell.column_letter in ("A", "B", "J"):
+            if isinstance(cell.value, str) and cell.column_letter in ("A", "B", "C", "K"):  # code, name, barcode, box barcode
                 cell.value = f"{cell.value}-{uuid.uuid4().hex[:6]}"
     buf = io.BytesIO()
     wb.save(buf)

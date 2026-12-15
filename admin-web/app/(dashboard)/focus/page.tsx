@@ -53,7 +53,7 @@ type Report = {
   products: Array<{ product_id: string; product_name: string; unit_symbol: string; unit_factor: number; qty: number; revenue: number; orders: number }>;
   reps: Array<{ user_id: string | null; name: string; revenue: number; orders: number }>;
 };
-type Product = { id: string; name: string; active?: boolean; additional_discounts?: number[] };
+type Product = { id: string; name: string; sku?: string | null; active?: boolean; additional_discounts?: number[] };
 type Draft = { id?: string; product_id: string; reason: Reason; note: string; discount: string; active_to: string };
 
 const emptyDraft: Draft = { product_id: "", reason: "stock", note: "", discount: "", active_to: "" };
@@ -354,7 +354,7 @@ export default function FocusPage() {
                     <select className={fieldInput} value={draft.product_id} onChange={(e) => setDraft({ ...draft, product_id: e.target.value, discount: "" })}>
                       <option value="">{t("focusPickProduct")}</option>
                       {choices.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name}</option>
+                        <option key={p.id} value={p.id}>{p.sku ? `${p.sku} · ${p.name}` : p.name}</option>
                       ))}
                     </select>
                   </Field>
