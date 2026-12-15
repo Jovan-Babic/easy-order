@@ -6,7 +6,7 @@ import { useSession } from "@/lib/session-provider";
 import { ClientInfo, Customer, Order, discountPct, money } from "@/lib/orders";
 import { StatusBadge } from "@/components/StatusBadge";
 import { displaySymbol, lineQtyLabel } from "@/lib/units";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { dueDateOf, formatDate, formatDateTime, paymentTermsLabel } from "@/lib/format";
 
 // Print-friendly invoice / delivery note (pick list without prices). The
 // surrounding page needs the `orders-page` class so globals.css can hide
@@ -52,6 +52,10 @@ export function OrderPrintModal({
     .map((item) => ({ item, qty: shipped && item.picked_qty != null ? item.picked_qty : item.ordered_qty }))
     .filter(({ qty }) => !shipped || qty > 0);
   const isInvoice = mode === "invoice";
+  // Payment terms as on the order (older orders: the customer's current ones); the due date counts from the invoice date.
+  const terms = order.payment_terms_days ?? customer?.payment_terms_days ?? null;
+  const due = dueDateOf(order.invoiced_at, terms);
+  const hasSku = lines.some(({ item }) => !!item.sku);
 
   return (
     <div className="print-overlay fixed inset-0 z-50 overflow-y-auto bg-black/40 p-4 sm:p-8">
@@ -107,6 +111,7 @@ export function OrderPrintModal({
               {order.invoiced_at ? (
                 <>
                   <p>{t("invoiceDate")}: {formatDate(order.invoiced_at)}</p>
+                  {isInvoice && due && <p>{t("dueDate")}: <strong>{formatDate(due)}</strong></p>}
                   <p>{t("orderDate")}: {formatDateTime(order.created_at)}</p>
                 </>
               ) : (
@@ -126,6 +131,7 @@ export function OrderPrintModal({
             {customer?.address && <p><strong>{t("address")}:</strong> {customer.address}</p>}
             {customer?.phone && <p><strong>{t("phone")}:</strong> {customer.phone}</p>}
             {customer?.email && <p><strong>{t("email")}:</strong> {customer.email}</p>}
+            {isInvoice && terms != null && <p><strong>{t("paymentTerms")}:</strong> {paymentTermsLabel(terms, t)}</p>}
             {order.created_by_name && <p><strong>{t("createdBy")}:</strong> {order.created_by_name}</p>}
           </div>
 
@@ -134,6 +140,7 @@ export function OrderPrintModal({
               <thead className="border-b-2 border-brand text-xs uppercase text-muted">
                 <tr>
                   <th className="px-2 py-2">#</th>
+                  {hasSku && <th className="px-2 py-2">{t("productSku")}</th>}
                   <th className="px-2 py-2">{t("productName")}</th>
                   <th className="px-2 py-2 text-right">{isInvoice ? t("orderedPieces") : t("pickedQty")}</th>
                   {isInvoice && (
@@ -149,6 +156,7 @@ export function OrderPrintModal({
                 {lines.map(({ item, qty }, index) => (
                   <tr key={`${item.product_id}-${index}`} className="border-b border-border">
                     <td className="px-2 py-3">{index + 1}</td>
+                    {hasSku && <td className="whitespace-nowrap px-2 py-3 font-mono text-xs">{item.sku || ""}</td>}
                     <td className="px-2 py-3 font-semibold">
                       {item.name}
                       {item.manufacturer && <span className="block text-xs font-normal text-muted">{item.manufacturer}</span>}

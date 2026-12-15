@@ -9,7 +9,24 @@ export type InvoiceContact = {
   phone?: string;
   address?: string;
   email?: string;
+  payment_terms_days?: number | null; // the customer's current terms (older orders have none of their own)
 };
+
+// Payment terms as on the order, else the customer's current ones; null = not set.
+export function invoiceTerms(order: Order, contact?: InvoiceContact): number | null {
+  return order.payment_terms_days ?? contact?.payment_terms_days ?? null;
+}
+
+// Due date = the invoice date (local day) + the payment terms; null without either.
+export function invoiceDueDate(order: Order, contact?: InvoiceContact): string | null {
+  const days = invoiceTerms(order, contact);
+  if (!order.invoiced_at || days == null) return null;
+  return dayjs(order.invoiced_at).startOf("day").add(days, "day").format("DD.MM.YYYY");
+}
+
+function termsText(days: number, t: (typeof translations)[Lang]): string {
+  return days === 0 ? t.paymentTermsNow : t.paymentTermsDaysN.replace("{n}", String(days));
+}
 
 export function buildInvoiceText(order: Order, lang: Lang, contact?: InvoiceContact): string {
   const t = translations[lang];
@@ -21,9 +38,13 @@ export function buildInvoiceText(order: Order, lang: Lang, contact?: InvoiceCont
   if (contact?.address) lines.push(`${t.address}: ${contact.address}`);
   if (contact?.phone) lines.push(`${t.phone}: ${contact.phone}`);
   if (contact?.email) lines.push(`${t.email}: ${contact.email}`);
+  const terms = invoiceTerms(order, contact);
+  if (terms != null) lines.push(`${t.paymentTerms}: ${termsText(terms, t)}`);
   if (order.invoice_number) lines.push(`${t.invoiceNumber}: ${order.invoice_number}`);
   if (order.invoiced_at) {
     lines.push(`${t.invoiceDate}: ${dayjs(order.invoiced_at).format("DD.MM.YYYY")}`);
+    const due = invoiceDueDate(order, contact);
+    if (due) lines.push(`${t.dueDate}: ${due}`);
     lines.push(`${t.orderDate}: ${dayjs(order.created_at).format("DD.MM.YYYY HH:mm")}`);
   } else {
     lines.push(`${t.date}: ${dayjs(order.created_at).format("DD.MM.YYYY HH:mm")}`);
@@ -32,7 +53,7 @@ export function buildInvoiceText(order: Order, lang: Lang, contact?: InvoiceCont
 
   const shipped = isShipped(order);
   invoiceLines(order).forEach((it, idx) => {
-    lines.push(`${idx + 1}. ${it.name}`);
+    lines.push(`${idx + 1}. ${it.sku ? `[${it.sku}] ` : ""}${it.name}`);
     if (it.manufacturer) lines.push(`   ${t.manufacturer}: ${it.manufacturer}`);
     lines.push(`   ${t.priceNoVat}: ${money(it.price_no_vat ?? 0)}${perUnit(it)}`);
     lines.push(`   ${t.orderedPieces}: ${lineQtyLabel(effectiveQty(it, shipped), it)}`);
@@ -56,13 +77,15 @@ export function buildInvoiceHtml(order: Order, lang: Lang, contact?: InvoiceCont
   const t = translations[lang];
   const totals = computeTotals(order);
   const shipped = isShipped(order);
+  const terms = invoiceTerms(order, contact);
+  const due = invoiceDueDate(order, contact);
   const rows = invoiceLines(order)
     .map(
       (it, i) => `
       <tr>
         <td>${i + 1}</td>
         <td>
-          <strong>${escapeHtml(it.name)}</strong>
+          ${it.sku ? `<span class="muted">${escapeHtml(it.sku)}</span><br/>` : ""}<strong>${escapeHtml(it.name)}</strong>
           ${it.manufacturer ? `<br/><span class="muted">${escapeHtml(it.manufacturer)}</span>` : ""}
         </td>
         <td class="num">${money(it.price_no_vat ?? 0)}${escapeHtml(perUnit(it))}</td>
@@ -104,7 +127,7 @@ export function buildInvoiceHtml(order: Order, lang: Lang, contact?: InvoiceCont
         </div>
         <div class="meta" style="text-align:right; margin:0;">
           ${order.invoiced_at
-            ? `${t.invoiceDate}: ${dayjs(order.invoiced_at).format("DD.MM.YYYY")}<br/>${t.orderDate}: ${dayjs(order.created_at).format("DD.MM.YYYY HH:mm")}`
+            ? `${t.invoiceDate}: ${dayjs(order.invoiced_at).format("DD.MM.YYYY")}<br/>${due ? `${t.dueDate}: <b>${due}</b><br/>` : ""}${t.orderDate}: ${dayjs(order.created_at).format("DD.MM.YYYY HH:mm")}`
             : dayjs(order.created_at).format("DD.MM.YYYY HH:mm")}
         </div>
       </div>
@@ -115,6 +138,7 @@ export function buildInvoiceHtml(order: Order, lang: Lang, contact?: InvoiceCont
         ${contact?.address ? `<div><strong>${t.address}:</strong> ${escapeHtml(contact.address)}</div>` : ""}
         ${contact?.phone ? `<div><strong>${t.phone}:</strong> ${escapeHtml(contact.phone)}</div>` : ""}
         ${contact?.email ? `<div><strong>${t.email}:</strong> ${escapeHtml(contact.email)}</div>` : ""}
+        ${terms != null ? `<div><strong>${t.paymentTerms}:</strong> ${escapeHtml(termsText(terms, t))}</div>` : ""}
       </div>
       <table>
         <thead>

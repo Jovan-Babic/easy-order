@@ -7,6 +7,7 @@ export type OrderStatus = "new" | "in_progress" | "shipped" | "rejected" | "canc
 export type OrderItem = {
   product_id: string;
   name: string;
+  sku?: string | null; // product code at the time of the order
   manufacturer?: string;
   price_no_vat?: number;
   vat_rate?: number;
@@ -47,6 +48,7 @@ export type Order = {
   shipped_at?: string | null;
   invoiced_at?: string | null; // invoice date: set with the number, never changes
   invoice_number?: string | null;
+  payment_terms_days?: number | null; // the customer's terms when the order was placed
   created_by_name?: string | null;
   created_at: string;
 };
@@ -66,6 +68,7 @@ export type Customer = {
   visit_every_days?: number | null;
   visit_channel?: "visit" | "call";
   zone_id?: string | null;
+  payment_terms_days?: number | null;
   invoice_missing?: string[];
 };
 

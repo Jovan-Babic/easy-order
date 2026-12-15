@@ -74,6 +74,12 @@ export type Customer = {
   email?: string;
   phone?: string;
   pib?: string;
+  // Structured address (portal); `address` is the free-text one.
+  street?: string;
+  city?: string;
+  postal_code?: string;
+  // Days to pay (0 = immediately); null/undefined = not set.
+  payment_terms_days?: number | null;
   created_at?: string;
 };
 
@@ -103,6 +109,7 @@ export type Product = {
   boxes_per_transport?: number;
   // Unit code (see /units); quantities are whole base units of it. Missing = "kom".
   unit?: string;
+  sku?: string | null; // the company's product code (šifra), searched like the name
   barcode?: string | null;
   // Barcode of one box: a scan stands for pieces_per_package pieces.
   package_barcode?: string | null;
@@ -212,6 +219,7 @@ export type ExpiringResponse = {
 export type OrderItem = {
   product_id: string;
   name: string;
+  sku?: string | null; // product code at the time of the order
   image?: string;
   manufacturer?: string;
   price_no_vat?: number;
@@ -259,6 +267,7 @@ export type Order = {
   shipped_at?: string | null;
   invoice_number?: string | null;
   invoiced_at?: string | null; // invoice date: set with the number, never changes
+  payment_terms_days?: number | null; // the customer's payment terms when the order was placed
 
   created_by_user_id?: string | null;
   created_by_name?: string | null;

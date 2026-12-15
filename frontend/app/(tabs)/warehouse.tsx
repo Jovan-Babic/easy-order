@@ -223,6 +223,7 @@ export default function WarehouseScreen() {
                               color={on ? colors.brand : colors.muted}
                             />
                             <Text style={[styles.lineName, on && styles.lineDone]} numberOfLines={2}>
+                              {it.sku ? `${it.sku} · ` : ""}
                               {it.name}
                             </Text>
                             <Text style={styles.lineQty}>

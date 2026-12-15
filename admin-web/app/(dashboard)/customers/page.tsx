@@ -8,6 +8,7 @@ import { Pager, matchesSearch, pageOf } from "@/components/Pager";
 import { Field, fieldInput } from "@/components/FormField";
 import { ImportModal } from "@/components/ImportModal";
 import { localizedDetail } from "@/lib/errors";
+import { paymentTermsLabel } from "@/lib/format";
 
 type Customer = {
   id: string;
@@ -25,6 +26,7 @@ type Customer = {
   visit_every_days?: number | null;
   visit_channel?: "visit" | "call";
   zone_id?: string | null;
+  payment_terms_days?: number | null; // days to pay; null = not set
   invoice_missing?: string[];
   active?: boolean;
 };
@@ -34,7 +36,7 @@ type Client = { id: string; name: string };
 const emptyForm = {
   name: "", address: "", email: "", phone: "", pib: "",
   registration_number: "", street: "", city: "", postal_code: "", country: "RS", client_id: "",
-  visit_every_days: "", visit_channel: "visit", zone_id: "",
+  visit_every_days: "", visit_channel: "visit", zone_id: "", payment_terms_days: "",
 };
 
 export default function CustomersPage() {
@@ -70,6 +72,7 @@ export default function CustomersPage() {
       registration_number: c.registration_number ?? "", street: c.street ?? "", city: c.city ?? "",
       postal_code: c.postal_code ?? "", country: c.country || "RS", client_id: c.client_id,
       visit_every_days: c.visit_every_days ? String(c.visit_every_days) : "", visit_channel: c.visit_channel ?? "visit", zone_id: c.zone_id ?? "",
+      payment_terms_days: c.payment_terms_days == null ? "" : String(c.payment_terms_days),
     });
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -120,6 +123,8 @@ export default function CustomersPage() {
         city: form.city,
         postal_code: form.postal_code,
         country: form.country || "RS",
+        // Empty = not set (null clears a stored value).
+        payment_terms_days: form.payment_terms_days.trim() === "" ? null : Number(form.payment_terms_days),
       };
       if (hasVisits) {
         payload.visit_every_days = Number(form.visit_every_days) || 0; // 0 = not in rotation
@@ -216,6 +221,18 @@ export default function CustomersPage() {
           </Field>
           <Field label={t("phone")}>
             <input maxLength={40} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={fieldInput} />
+          </Field>
+          <Field label={t("paymentTermsDays")}>
+            <input
+              type="number"
+              min={0}
+              max={365}
+              step={1}
+              placeholder={t("paymentTermsNotSet")}
+              value={form.payment_terms_days}
+              onChange={(e) => setForm({ ...form, payment_terms_days: e.target.value })}
+              className={fieldInput}
+            />
           </Field>
           <Field label={t("taxIdPib")}>
             <input inputMode="numeric" pattern="[0-9]{6,15}" title="6-15" maxLength={15} value={form.pib} onChange={(e) => setForm({ ...form, pib: e.target.value })} className={fieldInput} />
@@ -317,6 +334,7 @@ export default function CustomersPage() {
                 <th className="px-4 py-3">{t("address")}</th>
                 <th className="px-4 py-3">{t("email")}</th>
                 <th className="px-4 py-3">{t("phone")}</th>
+                <th className="px-4 py-3">{t("paymentTerms")}</th>
                 <th className="px-4 py-3">{t("invoiceData")}</th>
                 {isSuperAdmin && <th className="px-4 py-3">{t("client")}</th>}
                 <th className="sticky-actions px-4 py-3" />
@@ -332,6 +350,7 @@ export default function CustomersPage() {
                   <td className="px-4 py-3 text-onSurfaceSecondary">{c.address || "-"}</td>
                   <td className="px-4 py-3 text-onSurfaceSecondary">{c.email || "-"}</td>
                   <td className="px-4 py-3 text-onSurfaceSecondary">{c.phone || "-"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-onSurfaceSecondary">{paymentTermsLabel(c.payment_terms_days, t)}</td>
                   <td className="px-4 py-3 text-xs">
                     {!c.invoice_missing?.length ? (
                       <span className="text-success">{t("invoiceDataComplete")}</span>

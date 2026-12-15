@@ -42,17 +42,21 @@ op2 = user("Ivana Jovanović", "ivana@morava-primer.rs", "operator")
 wh = user("Nikola Magacin", "nikola@morava-primer.rs", "warehouse")
 
 customers = {}
+# name, address, email, PIB, phone, street, postal code, city, payment terms (days)
 for c in [
-    ("Maxi Market d.o.o.", "Bulevar oslobođenja 1, Novi Sad", "nabavka@maxi-primer.rs", "101111111", "021 123 456"),
-    ("Market Lipa", "Kralja Petra I 22, Kragujevac", "lipa@primer.rs", "102222222", "034 333 444"),
-    ("Prodavnica Kod Mike", "Gospodar Jovanova 5, Čačak", "kodmike@primer.rs", "103333333", "032 555 666"),
-    ("Delikates Sunce", "Knez Mihailova 10, Beograd", "sunce@primer.rs", "104444444", "011 765 4321"),
+    ("Maxi Market d.o.o.", "Bulevar oslobođenja 1, Novi Sad", "nabavka@maxi-primer.rs", "101111111", "021 123 456", "Bulevar oslobođenja 1", "21000", "Novi Sad", 30),
+    ("Market Lipa", "Kralja Petra I 22, Kragujevac", "lipa@primer.rs", "102222222", "034 333 444", "Kralja Petra I 22", "34000", "Kragujevac", 15),
+    ("Prodavnica Kod Mike", "Gospodar Jovanova 5, Čačak", "kodmike@primer.rs", "103333333", "032 555 666", "Gospodar Jovanova 5", "32000", "Čačak", 0),
+    ("Delikates Sunce", "Knez Mihailova 10, Beograd", "sunce@primer.rs", "104444444", "011 765 4321", "Knez Mihailova 10", "11000", "Beograd", 45),
 ]:
-    r = admin.post(f"{A}/customers", json={"name": c[0], "address": c[1], "email": c[2], "pib": c[3], "phone": c[4]}); r.raise_for_status()
+    r = admin.post(f"{A}/customers", json={"name": c[0], "address": c[1], "email": c[2], "pib": c[3], "phone": c[4],
+                                           "street": c[5], "postal_code": c[6], "city": c[7], "payment_terms_days": c[8]}); r.raise_for_status()
     customers[c[0]] = r.json()["id"]
 
 BARCODES = {"jogurt": "8600001000011", "mleko": "8600001000028", "gauda": "8600001000035", "plazma": "8600001000042",
             "cokolada": "8600001000059", "kafa": "8600001000066", "sok": "8600001000073", "voda": "8600001000080"}
+SKUS = {"jogurt": "1001", "mleko": "1002", "gauda": "1010", "plazma": "2001", "cokolada": "2002", "kafa": "3001",
+        "sok": "4001", "voda": "4002"}
 BOX_BARCODES = {"jogurt": "8600001100018", "mleko": "8600001100025", "plazma": "8600001100049", "sok": "8600001100070"}
 # products with expiry tracking: (days from today, pieces); a negative number = already expired
 BATCHES = {"sok": [(4, 20), (6, 80), (90, 50)], "cokolada": [(-2, 10), (25, 20)]}
@@ -67,7 +71,7 @@ for key, name, manu, price, ppp, bpt, disc, add, stock, unit in [
     ("sok", "Sok od jabuke 1 l", "Fruvita", 159.0, 12, 60, 5, [0, 2, 5], 150, "kom"),
     ("voda", "Mineralna voda 1,5 l", "Knjaz Miloš", 79.9, 6, 80, 2, [0, 1], 600, "kom"),
 ]:
-    body = {"name": name, "manufacturer": manu, "price_no_vat": price, "vat_rate": 20 if key != "voda" else 20,
+    body = {"name": name, "sku": SKUS.get(key), "manufacturer": manu, "price_no_vat": price, "vat_rate": 20 if key != "voda" else 20,
             "discount": disc, "discounts": [disc], "additional_discounts": add, "pieces_per_package": ppp,
             "boxes_per_transport": bpt, "image": f"{IMG}/{key}.png", "unit": unit, "active": True,
             "barcode": BARCODES.get(key), "package_barcode": BOX_BARCODES.get(key) if ppp else None,

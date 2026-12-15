@@ -53,7 +53,7 @@ def test_import_template_and_columns(api_client):
     import openpyxl
     ws = openpyxl.load_workbook(io.BytesIO(t.content)).worksheets[0]
     head = [c.value for c in ws[1]]
-    assert head == ["Naziv", "Adresa", "Email", "Telefon", "PIB", "Matični broj", "Ulica i broj", "Grad", "Poštanski broj", "Država"]
+    assert head == ["Naziv", "Adresa", "Email", "Telefon", "PIB", "Matični broj", "Ulica i broj", "Grad", "Poštanski broj", "Država", "Valuta plaćanja (dana)"]
     pib = str(uuid.uuid4().int)[:9]
     wb = openpyxl.Workbook()
     s = wb.active

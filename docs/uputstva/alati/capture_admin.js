@@ -89,6 +89,7 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
   };
   const clipTop = (h = 900) => ({ x: 0, y: 0, width: 1280, height: h });
   const label = (t) => `label:has-text("${t}")`;
+  const dlg = (sel) => `div.fixed.inset-0 ${sel} >> nth=0`;
 
   await step('users', async () => {
     await go('/users');
@@ -149,7 +150,7 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
     await page.getByRole('button', { name: 'Novi proizvod' }).click(); await wait(900);
     await shot(page, O + 'a10-novi-proizvod.png', [
       await union(page, [{ text: 'Slika proizvoda', exact: true }, { text: 'Nema slike', exact: true }]).then((b) => ({ sel: b, n: 1, pad: 8 })),
-      await union(page, [{ text: 'Ime', exact: true, nth: 0 }, { text: 'Proizvođač', exact: true }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 40 } }, n: 2, pad: 4, badge: 'right' })),
+      await union(page, [{ text: 'Šifra', exact: true, nth: 0 }, { text: 'Ime', exact: true, nth: 0 }, { text: 'Proizvođač', exact: true }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 40 } }, n: 2, pad: 4, badge: 'right' })),
       await union(page, [{ text: 'Cena (bez PDV-a)', exact: true }, { text: 'PDV (%)', exact: true }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 40 } }, n: 3, pad: 4, badge: 'right' })),
       await union(page, [{ text: 'Podrazumevani popust (%)', exact: true }, { text: 'ili unesite:', exact: false }]).then((b) => ({ sel: { box: { ...b.box, height: b.box.height + 30 } }, n: 4, pad: 4, badge: 'right' })),
       await union(page, [{ text: 'Opcije dodatnog popusta (%)', exact: true }, { text: '15%', exact: true, nth: 1 }]).then((b) => ({ sel: b, n: 5, pad: 6, badge: 'right' })),
@@ -158,7 +159,7 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
       { sel: { text: 'Aktivan (vidljiv komercijalistima)', exact: false }, n: 8, pad: 6, badge: 'right' },
       { sel: { text: 'Prati rok trajanja', exact: false }, n: 9, pad: 6, badge: 'right' },
       { sel: btn('Kreiraj proizvod'), n: 10, pad: 4 },
-    ], clipTop(1230));
+    ], clipTop(1330));
   });
 
   await step('import', async () => {
@@ -215,20 +216,22 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
   });
 
   await step('focus', async () => {
-    await page.setViewportSize({ width: 1280, height: 1250 });
+    await page.setViewportSize({ width: 1280, height: 1500 });
     await go('/focus');
     await shot(page, O + 'a16-roba-u-fokusu.png', [
       { sel: btn('Dodaj artikal u fokus'), n: 1, pad: 6 },
-      await union(page, [{ text: 'Predlozi', exact: true }, { text: 'Sir gauda', exact: true }]).then((b) => ({ sel: { box: { ...b.box, width: 1000 } }, n: 2, pad: 14, badge: 'right' })),
+      { sel: { testid: 'focus-suggestions' }, n: 2, pad: 6, badge: 'right' },
       { sel: 'table >> nth=0', n: 3, pad: 2 },
-      await union(page, [{ text: 'Prodaja robe u fokusu', exact: true }, { text: 'Ivana Jovanović', exact: true }]).then((b) => ({ sel: b, n: 4, pad: 10, badge: 'right' })),
-    ], clipTop(1250));
+      { sel: { testid: 'focus-limits' }, n: 4, pad: 6, badge: 'right' },
+      await union(page, [{ text: 'Prodaja robe u fokusu', exact: true }, { text: 'Ivana Jovanović', exact: true }]).then((b) => ({ sel: b, n: 5, pad: 10, badge: 'right' })),
+    ], clipTop(1500));
     await page.setViewportSize({ width: 1280, height: 1100 });
     await page.getByRole('button', { name: 'Dodaj artikal u fokus' }).click(); await wait(900);
     await shot(page, O + 'a17-fokus-dodaj.png', [
-      { sel: label('Artikal'), n: 1, pad: 4, badge: 'right' }, { sel: label('Razlog'), n: 2, pad: 4, badge: 'right' },
-      { sel: label('Napomena'), n: 3, pad: 4, badge: 'right' }, { sel: label('Preporučeni rabat'), n: 4, pad: 4, badge: 'right' },
-      { sel: label('U fokusu do'), n: 5, pad: 4, badge: 'right' }, { sel: btn('Sačuvaj'), n: 6, pad: 4 },
+      // inside the dialog only: the page's "Ograničenja" card has an "artikala" label and a Sačuvaj button too
+      await union(page, [dlg(label('Pretraga')), dlg('select')]).then((b) => ({ sel: b, n: 1, pad: 4, badge: 'right' })), { sel: dlg(label('Razlog')), n: 2, pad: 4, badge: 'right' },
+      { sel: dlg(label('Napomena')), n: 3, pad: 4, badge: 'right' }, { sel: dlg(label('Preporučeni rabat')), n: 4, pad: 4, badge: 'right' },
+      { sel: dlg(label('U fokusu do')), n: 5, pad: 4, badge: 'right' }, { sel: dlg('button:has-text("Sačuvaj")'), n: 6, pad: 4 },
     ], clipTop(1100));
   });
 

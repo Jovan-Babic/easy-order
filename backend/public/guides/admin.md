@@ -127,13 +127,13 @@ Za dodatne naloge obratite se Easy Order podršci. Dodatni nalozi povećavaju li
 
 ## 5. Proizvodi
 
-Na stranici **Proizvodi** vodite katalog koji komercijalisti vide u aplikaciji. Polje **Pretraga** iznad tabele traži po nazivu, proizvođaču i barkodu. Kad ima više od 50 proizvoda, ispod tabele su dugmad **Prethodna** i **Sledeća**.
+Na stranici **Proizvodi** vodite katalog koji komercijalisti vide u aplikaciji. Polje **Pretraga** iznad tabele traži po nazivu, šifri, proizvođaču i barkodu. Kad ima više od 50 proizvoda, ispod tabele su dugmad **Prethodna** i **Sledeća**.
 
 ![Proizvodi](slike/admin/09-proizvodi.png)
 
 1. **Uvoz** – unos većeg broja proizvoda iz Excela.
 2. **Novi proizvod** – dodavanje jednog proizvoda.
-3. **Tabela** – slika, ime, proizvođač, barkod, cena, popusti, PDV i pakovanje. Tabela je široka, pa se pomera u stranu.
+3. **Tabela** – slika, šifra, ime, proizvođač, barkod, cena, popusti, PDV i pakovanje. Tabela je široka, pa se pomera u stranu.
 4. **Izmeni** i **Obriši** za svaki proizvod (na desnom kraju reda).
 
 ### Novi proizvod
@@ -141,7 +141,7 @@ Na stranici **Proizvodi** vodite katalog koji komercijalisti vide u aplikaciji. 
 ![Forma za proizvod](slike/admin/10-novi-proizvod.png)
 
 1. **Slika** – izaberite sliku sa računara (JPEG, PNG, WEBP ili HEIC do 4 MB) ili nalepite link. Slika se šalje tek kad pritisnete **Kreiraj proizvod**.
-2. **Ime** (obavezno) i **Proizvođač**. Komercijalisti po proizvođaču filtriraju katalog.
+2. **Šifra** – šifra artikla u vašoj firmi (slova, cifre i - . / _, najviše 32 znaka). Nije obavezna, ali mora biti jedinstvena; komercijalisti i magacin po njoj pretražuju, a štampa se na fakturi i otpremnici. **Ime** (obavezno) i **Proizvođač**. Komercijalisti po proizvođaču filtriraju katalog.
 3. **Cena (bez PDV-a)** (obavezna) i **PDV (%)**: 0, 10 ili 20.
 4. **Podrazumevani popust (%)** – popust dobavljača koji se uvek primenjuje na artikal. Izaberite ponuđenu vrednost ili upišite svoju.
 5. **Opcije dodatnog popusta (%)** – od 0 do 15%. Komercijalista bira jednu od izabranih vrednosti kad pravi porudžbinu. Ako izaberete samo 0%, dodatnog popusta nema.
@@ -168,14 +168,14 @@ Za veći broj artikala brže je da ih uvezete iz Excela.
 2. **Izaberi fajl** – vaš .xlsx fajl (prvi red su nazivi kolona).
 3. **Pregled** – prikazuje šta će se desiti, ništa se još ne upisuje.
 
-Kolone su: **Naziv**, **Barkod**, **Proizvođač**, **Cena bez PDV**, **PDV %**, **Komada u pakovanju**, **Transportno pakovanje (komada)**, <!-- modul: stock -->**Stanje (u jedinici mere)**, <!-- /modul --><!-- modul: expiry -->**Prati rok (da/ne)**, <!-- /modul -->**Barkod kutije** i **Jedinica mere**. Samo **Naziv** je obavezan za novi artikal.
+Kolone su: **Šifra**, **Naziv**, **Barkod**, **Proizvođač**, **Cena bez PDV**, **PDV %**, **Komada u pakovanju**, **Transportno pakovanje (komada)**, <!-- modul: stock -->**Stanje (u jedinici mere)**, <!-- /modul --><!-- modul: expiry -->**Prati rok (da/ne)**, <!-- /modul -->**Barkod kutije** i **Jedinica mere**. Samo **Naziv** je obavezan za novi artikal. Primeri u fajlu imaju šifre PRIMER-1, PRIMER-2… da se nikad ne poklope sa vašim pravim artiklom.
 
 ![Pregled uvoza](slike/admin/12-uvoz-pregled.png)
 
 1. **Pregled: Novi 9 · Izmena 0 · Greška 0** – koliko artikala će biti dodato, izmenjeno i koliko redova ima grešku. Red sa greškom se ne uvozi, ostali ne zavise od njega.
 2. **Potvrdi uvoz** – upisuje artikle.
 
-Kako se artikal prepoznaje: prvo po **barkodu**, a ako ga nema, po **tačnom nazivu**. Postojeći artikal se izmeni, a novi se doda. **Prazna ćelija ne menja postojeću vrednost.**<!-- modul: stock --> Kolona **Stanje** postavlja količinu u magacinu (u izabranoj jedinici mere).<!-- /modul --><!-- modul: expiry --> Kolona **Prati rok** uključuje ili isključuje praćenje roka.<!-- /modul -->
+Kako se artikal prepoznaje: prvo po **šifri**, pa po **barkodu**, a ako nema ni jedno, po **tačnom nazivu**. Postojeći artikal se izmeni, a novi se doda. **Prazna ćelija ne menja postojeću vrednost.**<!-- modul: stock --> Kolona **Stanje** postavlja količinu u magacinu (u izabranoj jedinici mere).<!-- /modul --><!-- modul: expiry --> Kolona **Prati rok** uključuje ili isključuje praćenje roka.<!-- /modul -->
 
 ---
 
@@ -185,8 +185,8 @@ Na stranici **Kupci** vodite spisak kupaca koje komercijalisti biraju pri porud�
 
 ![Kupci](slike/admin/13-kupci.png)
 
-1. **Uvoz** – unos kupaca iz Excela, isto kao kod proizvoda. Kolone su **Naziv**, **Adresa**, **Email**, **Telefon**, **PIB**, **Matični broj**, **Ulica i broj**, **Grad**, **Poštanski broj** i **Država** (primer fajla se preuzima u prozoru za uvoz). Kupac se prepoznaje po PIB-u, a ako ga nema, po tačnom nazivu. Prazna ćelija ne briše ono što već piše.
-2. **Ime** (obavezno), **Adresa**, **Email** i **Telefon**.
+1. **Uvoz** – unos kupaca iz Excela, isto kao kod proizvoda. Kolone su **Naziv**, **Adresa**, **Email**, **Telefon**, **PIB**, **Matični broj**, **Ulica i broj**, **Grad**, **Poštanski broj**, **Država** i **Valuta plaćanja (dana)** (primer fajla se preuzima u prozoru za uvoz). Kupac se prepoznaje po PIB-u, a ako ga nema, po tačnom nazivu. Prazna ćelija ne briše ono što već piše.
+2. **Ime** (obavezno), **Adresa**, **Email**, **Telefon** i **Valuta plaćanja (dana)** – za koliko dana kupac plaća (0 = odmah, prazno = nije određena). Valuta se upisuje u porudžbinu kad se napravi, štampa se na fakturi zajedno sa **datumom dospeća**<!-- modul: sef --> i koristi se za rok plaćanja na e-fakturi<!-- /modul -->. Promena valute važi za nove porudžbine.
 3. **PIB** i **Matični broj** – navode se na fakturi<!-- modul: sef --> i potrebni su za slanje e-faktura (SEF)<!-- /modul -->.
    **Ulica i broj**, **Grad**, **Poštanski broj** i **Država** (RS) – adresa za fakturu; slobodno polje **Adresa** ostaje za prikaz.
 4. **Kreiraj kupca**, a za postojećeg kupca **Izmeni** otvara istu formu (**Sačuvaj izmene**). Kolona **Podaci za fakturu** pokazuje da li kupcu išta nedostaje (npr. matični broj ili poštanski broj). Ako kupac sa istim nazivom već postoji, portal i aplikacija pitaju da li ipak želite da ga sačuvate – isti kupac unet dva puta deli porudžbine na dva mesta.
@@ -195,7 +195,7 @@ Na stranici **Kupci** vodite spisak kupaca koje komercijalisti biraju pri porud�
 
 Unos se proverava: ime je obavezno, email mora biti ispravan, PIB ima samo cifre (6–15), a cena, PDV (0–100) i popusti (0–100) ne mogu biti negativni.
 
-Novi kupac se odmah pojavljuje komercijalistima.
+Novi kupac se odmah pojavljuje komercijalistima. U aplikaciji dugme **i** pored kupca pokazuje njegove osnovne podatke: naziv, ulicu i mesto, telefon, email i valutu plaćanja.
 
 > Podatke kupca možete da menjate i u aplikaciji (**Admin** → **Kupci** → ikonica olovke, odeljak 14), ali matični broj i adresu za fakturu unosite u portalu.
 
@@ -302,25 +302,34 @@ Ovde birate artikle na koje komercijalisti treba da obrate posebnu pažnju: neš
 
 ![Roba u fokusu](slike/admin/17-roba-u-fokusu.png)
 
-1. **Dodaj artikal u fokus**.
+1. **Dodaj artikal u fokus**. Ispod naslova piše koliko je artikala trenutno u fokusu i koliko ih najviše može biti (npr. **U fokusu: 2 od 20**).
 2. **Predlozi** – sistem sam predlaže artikle sa velikim viškom (zalihe za 90 dana i više, ili bez prodaje u poslednjih 30 dana) i artikle kojima ističe rok. Dodir na **Dodaj u fokus** otvara formu sa već izabranim razlogom.
 3. **Spisak artikala u fokusu** – razlog, napomena, preporučeni rabat, do kad je u fokusu i zaliha. **Izmeni** menja podatke, a **Ukloni iz fokusa** skida artikal sa liste.
-4. **Prodaja robe u fokusu** – izveštaj o prodaji ovih artikala (vidi niže).
+4. **Ograničenja** – važe za vašu firmu (vidi niže).
+5. **Prodaja robe u fokusu** – izveštaj o prodaji ovih artikala (vidi niže).
 
 ### Dodavanje artikla u fokus
 
 ![Dodavanje u fokus](slike/admin/18-fokus-dodaj.png)
 
 1. **Artikal** – potražite ga (polje **Pretraga artikala**) pa izaberite. Moguće su samo aktivni artikli koji još nisu u fokusu.
-2. **Razlog**: **Višak na lageru**, **Ističe rok**, **Akcija** ili **Ostalo**.
+2. **Razlog**: **Višak na lageru**, **Ističe rok**, **Akcija** ili **Ostalo**. **Ističe rok** može samo za artikal kome se prati rok trajanja (odeljak 5), jer inače komercijalista ne bi video nijedan datum.
 3. **Napomena za komercijaliste** – kratka poruka (do 300 znakova), npr. „Višak, ponudi svima“.
-4. **Preporučeni rabat** – opciono; upisujete bilo koju vrednost od 0 do 100 %. Ne mora da bude među dodatnim popustima artikla (odeljak 5): dok je artikal u fokusu, komercijalista sme da poruči baš tu vrednost. Kad artikal izađe iz fokusa, ta vrednost više ne važi za nove porudžbine. Komercijalista jednim dodirom primenjuje preporuku ili izabere drugu vrednost sa liste dodatnih popusta.
+4. **Preporučeni rabat** – opciono; upisujete bilo koju vrednost od 0 do 100 %. Ne mora da bude među dodatnim popustima artikla (odeljak 5): dok je artikal u fokusu, komercijalista sme da poruči baš tu vrednost. Kad artikal izađe iz fokusa, ta vrednost više ne važi za nove porudžbine. Ako je rabat veći od granice iz **Ograničenja** (podrazumevano 50 %), portal pita da li ste sigurni – zaštita od greške u kucanju (npr. 90 umesto 9). Komercijalista jednim dodirom primenjuje preporuku ili izabere drugu vrednost sa liste dodatnih popusta.
 5. **U fokusu do** – opciono. Posle tog datuma artikal sam izlazi iz fokusa.
 6. **Sačuvaj**.
+
+Ako je izabrani artikal neaktivan ili nema zalihu, forma to napiše žutim upozorenjem. Artikal ipak možete da sačuvate u fokusu.
 
 Šta vide komercijalisti: narandžastu oznaku sa razlogom i napomenom, preporučeni popust sa dugmetom **Primeni**, a artikli u fokusu su na vrhu kataloga. Kod razloga **Ističe rok** vide **datum isteka i količinu** koja ističe (to je jedino mesto gde komercijalisti vide rok) i dužni su da kupca upozore.
 
 > Neaktivan artikal se ne prikazuje komercijalistima ni kad je u fokusu.
+
+### Ograničenja
+- **Najviše artikala u fokusu** – podrazumevano 20. Kad je granica dostignuta, novi artikal se ne može dodati dok neki ne uklonite ili mu ne istekne datum **U fokusu do**. 0 znači bez ograničenja. Previše artikala u fokusu gubi smisao, jer su svi na vrhu kataloga.
+- **Rabat iznad kog se traži potvrda (%)** – podrazumevano 50. Veći rabat je dozvoljen, ali ga morate potvrditi.
+
+Prazno polje vraća podrazumevanu vrednost. Promenu sačuvajte dugmetom **Sačuvaj** u tom delu.
 
 ### Prodaja robe u fokusu
 Ispod liste je izveštaj: izaberite period (**Od / Do**, podrazumevano tekući mesec) i vidite ukupnu vrednost i broj porudžbina sa artiklima iz fokusa, prodaju po artiklu i po komercijalisti. Računaju se stavke koje su **bile u fokusu u trenutku naručivanja**, bez otkazanih i odbijenih porudžbina.
@@ -409,7 +418,8 @@ Ista polja kao u portalu (odeljak 5), na kliznom panelu.
 
 1. **Slika** – dodirnite da izaberete sliku sa telefona (aplikacija traži dozvolu za galeriju).
 2. **Naziv**.
-3. **Cena bez PDV-a** i **PDV stopa**.
+3. **Šifra** (ispod nje je **Proizvođač**).
+4. **Cena bez PDV-a** i **PDV stopa**.
 
 ![Rabati i jedinica mere](slike/admin/22-app-proizvod-forma-2.png)
 
@@ -424,9 +434,10 @@ Klizanjem naniže su još **Komada u pakovanju**, **Barkod** i **Barkod kutije**
 ![Forma za kupca u aplikaciji](slike/admin/23-app-kupac-forma.png)
 
 1. **Naziv** (obavezno).
-2. **PIB**, a pod njim **Adresa** i **Email**.
-3. **Telefon** – pozivni broj i broj.
-4. **Sačuvaj**.
+2. **Valuta plaćanja (dana)** – prazno = nije određena.
+3. **PIB**, a pod njim **Adresa** i **Email**.
+4. **Telefon** – pozivni broj i broj.
+5. **Sačuvaj**.
 
 Isti obrazac služi i za izmenu postojećeg kupca (olovka na spisku).
 

@@ -24,6 +24,7 @@ type Product = {
   pieces_per_package?: number;
   boxes_per_transport?: number;
   unit?: string;
+  sku?: string | null; // the company's product code
   barcode?: string | null;
   package_barcode?: string | null;
   active?: boolean;
@@ -43,6 +44,7 @@ type ProductFormState = {
   pieces_per_package: string;
   boxes_per_transport: string;
   unit: string;
+  sku: string;
   barcode: string;
   package_barcode: string;
   active: boolean;
@@ -63,6 +65,7 @@ const emptyForm = (): ProductFormState => ({
   pieces_per_package: "",
   boxes_per_transport: "",
   unit: "kom",
+  sku: "",
   barcode: "",
   package_barcode: "",
   active: true,
@@ -188,6 +191,7 @@ export default function ProductsPage() {
       pieces_per_package: String(product.pieces_per_package ?? ""),
       boxes_per_transport: String(product.boxes_per_transport ?? ""),
       unit: product.unit || "kom",
+      sku: product.sku || "",
       barcode: product.barcode || "",
       package_barcode: product.package_barcode || "",
       active: product.active !== false,
@@ -285,6 +289,7 @@ export default function ProductsPage() {
         unit: form.unit,
         pieces_per_package: countUnit ? toInteger(form.pieces_per_package) : 0,
         boxes_per_transport: countUnit ? toInteger(form.boxes_per_transport) : 0,
+        sku: form.sku.trim(), // "" clears it
         barcode: form.barcode.trim(),
         package_barcode: countUnit ? form.package_barcode.trim() : "",
         active: form.active,
@@ -335,7 +340,7 @@ export default function ProductsPage() {
     });
   };
 
-  const matching = products.filter((p) => matchesSearch(search, [p.name, p.manufacturer, p.barcode, p.package_barcode]));
+  const matching = products.filter((p) => matchesSearch(search, [p.sku, p.name, p.manufacturer, p.barcode, p.package_barcode]));
   const shown = pageOf(matching, pageNo);
 
   return (
@@ -412,6 +417,15 @@ export default function ProductsPage() {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <FormField
+                    label={t("productSku")}
+                    value={form.sku}
+                    error={fieldErrors.sku}
+                    onChange={(value) => setField("sku", value.replace(/[^A-Za-z0-9./_-]/g, "").slice(0, 32))}
+                  />
+                  <p className="mt-1 text-xs text-muted">{t("productSkuHint")}</p>
+                </div>
                 <FormField
                   label={t("name")}
                   value={form.name}
@@ -654,6 +668,7 @@ export default function ProductsPage() {
             <thead className="border-b border-border text-xs uppercase text-muted">
               <tr>
                 <th className="px-3 py-3">{t("image")}</th>
+                <th className="px-3 py-3">{t("productSku")}</th>
                 <th className="px-3 py-3">{t("name")} / {t("manufacturer")}</th>
                 {hasWarehouse && <th className="px-3 py-3">{t("barcode")}</th>}
                 <th className="px-3 py-3">{t("productPrice")}</th>
@@ -675,6 +690,7 @@ export default function ProductsPage() {
                       ) : null}
                     </div>
                   </td>
+                  <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-onSurfaceSecondary">{p.sku || "-"}</td>
                   <td className="min-w-36 px-3 py-3 font-semibold text-onSurface">
                     {p.name}
                     {p.active === false && (

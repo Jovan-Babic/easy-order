@@ -190,8 +190,8 @@ export default function AdminScreen() {
     setPendingImage(null);
     setEditing(null);
     setForm(tab === "products"
-      ? { name: "", image: "", manufacturer: "", price_no_vat: "", vat_rate: "20", discount: "0", discounts: [...DISCOUNT_OPTIONS], additional_discounts: [0], pieces_per_package: "", boxes_per_transport: "", unit: "kom", barcode: "", package_barcode: "", active: true, track_expiry: false }
-      : { name: "", address: "", email: "", phone: "", countryCode: "+381", phoneNumber: "", pib: "" });
+      ? { name: "", image: "", manufacturer: "", price_no_vat: "", vat_rate: "20", discount: "0", discounts: [...DISCOUNT_OPTIONS], additional_discounts: [0], pieces_per_package: "", boxes_per_transport: "", unit: "kom", sku: "", barcode: "", package_barcode: "", active: true, track_expiry: false }
+      : { name: "", address: "", email: "", phone: "", countryCode: "+381", phoneNumber: "", pib: "", payment_terms_days: "" });
     setCountryCodeOpen(false);
     setPermMsg(false);
     setFormOpen(true);
@@ -219,6 +219,7 @@ export default function AdminScreen() {
             pieces_per_package: String(item.pieces_per_package ?? ""),
             boxes_per_transport: String(item.boxes_per_transport ?? ""),
             unit: item.unit || "kom",
+            sku: item.sku ?? "",
             barcode: item.barcode ?? "",
             package_barcode: item.package_barcode ?? "",
             active: item.active !== false,
@@ -232,6 +233,7 @@ export default function AdminScreen() {
             countryCode: customerPhone.countryCode,
             phoneNumber: customerPhone.phoneNumber,
             pib: item.pib || "",
+            payment_terms_days: item.payment_terms_days == null ? "" : String(item.payment_terms_days),
           }
     );
     setCountryCodeOpen(false);
@@ -322,6 +324,7 @@ export default function AdminScreen() {
                 .filter((v: number) => Number.isInteger(v) && v >= 0 && v <= 15)
             : [0]),
           unit: form.unit || "kom",
+          sku: String(form.sku ?? "").trim(), // "" clears it
           // Boxes and transport packaging only apply to products counted in pieces.
           pieces_per_package: isCountUnit(unitOf(units, form.unit)) ? Number(form.pieces_per_package) || 0 : 0,
           boxes_per_transport: isCountUnit(unitOf(units, form.unit)) ? Number(form.boxes_per_transport) || 0 : 0,
@@ -339,6 +342,8 @@ export default function AdminScreen() {
           email: form.email,
           phone: formatPhone(form.countryCode || "+381", form.phoneNumber || ""),
           pib: form.pib,
+          // Empty = not set (null clears a stored value).
+          payment_terms_days: String(form.payment_terms_days ?? "").trim() === "" ? null : Number(form.payment_terms_days),
         };
         if (editing) await api.updateCustomer(editing.id, payload);
         else await api.createCustomer(payload);
@@ -438,6 +443,7 @@ export default function AdminScreen() {
                 </Text>
                 {tab === "products" ? (
                   <Text style={styles.itemSub} numberOfLines={1}>
+                    {(item as Product).sku ? `${(item as Product).sku} · ` : ""}
                     {(item as Product).manufacturer ? `${(item as Product).manufacturer} · ` : ""}
                     {t("priceNoVat")}: {money((item as Product).price_no_vat ?? 0)}
                   </Text>
@@ -497,6 +503,7 @@ export default function AdminScreen() {
 
               {tab === "products" ? (
                 <>
+                  <FormField label={t("productSku")} value={form.sku ?? ""} onChangeText={(v) => setForm((f: any) => ({ ...f, sku: v.replace(/[^A-Za-z0-9./_-]/g, "").slice(0, 32) }))} autoCapitalize="characters" testID="form-sku" />
                   <FormField label={t("manufacturer")} value={form.manufacturer} onChangeText={(v) => setForm((f: any) => ({ ...f, manufacturer: v }))} testID="form-manufacturer" />
                   <FormField label={t("priceNoVat")} value={form.price_no_vat} onChangeText={(v) => setForm((f: any) => ({ ...f, price_no_vat: v.replace(/[^0-9.]/g, "") }))} keyboardType="numeric" testID="form-price" />
                   <FormField label={t("vatRate")} value={form.vat_rate} onChangeText={(v) => setForm((f: any) => ({ ...f, vat_rate: v.replace(/[^0-9.]/g, "") }))} keyboardType="numeric" testID="form-vat" />
@@ -647,6 +654,7 @@ export default function AdminScreen() {
                 </>
               ) : (
                 <>
+                  <FormField label={t("paymentTermsDays")} value={form.payment_terms_days ?? ""} onChangeText={(v) => setForm((f: any) => ({ ...f, payment_terms_days: v.replace(/[^0-9]/g, "").slice(0, 3) }))} keyboardType="numeric" placeholder={t("paymentTermsNotSet")} testID="form-payment-terms" />
                   <FormField label={t("pib")} value={form.pib} onChangeText={(v) => setForm((f: any) => ({ ...f, pib: v.replace(/[^0-9]/g, "") }))} keyboardType="numeric" testID="form-pib" />
                   <FormField label={t("address")} value={form.address} onChangeText={(v) => setForm((f: any) => ({ ...f, address: v }))} testID="form-address" />
                   <FormField label={t("email")} value={form.email} onChangeText={(v) => setForm((f: any) => ({ ...f, email: v }))} keyboardType="email-address" testID="form-email" />
@@ -717,12 +725,16 @@ function FormField({
   value,
   onChangeText,
   keyboardType,
+  autoCapitalize,
+  placeholder,
   testID,
 }: {
   label: string;
   value: string;
   onChangeText: (v: string) => void;
   keyboardType?: any;
+  autoCapitalize?: "none" | "sentences" | "characters";
+  placeholder?: string;
   testID: string;
 }) {
   return (
@@ -733,7 +745,9 @@ function FormField({
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType}
-        autoCapitalize={keyboardType === "email-address" ? "none" : "sentences"}
+        autoCapitalize={autoCapitalize ?? (keyboardType === "email-address" ? "none" : "sentences")}
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
         style={styles.input}
       />
     </View>

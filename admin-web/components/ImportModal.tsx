@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 
-type Row = { row: number; name: string; barcode?: string | null; pib?: string | null; action: "create" | "update" | "error"; errors: string[] };
+type Row = { row: number; name: string; sku?: string | null; barcode?: string | null; pib?: string | null; action: "create" | "update" | "error"; errors: string[] };
 type Result = {
   dry_run: boolean;
   summary: { create: number; update: number; error: number };
@@ -127,6 +127,7 @@ export function ImportModal({ kind = "products", clients, isSuperAdmin, onClose,
                 <thead className="sticky top-0 bg-surfaceSecondary text-xs uppercase text-muted">
                   <tr>
                     <th className="px-3 py-2">#</th>
+                    {kind !== "customers" && <th className="px-3 py-2">{t("productSku")}</th>}
                     <th className="px-3 py-2">{t("name")}</th>
                     <th className="px-3 py-2">{kind === "customers" ? "PIB" : t("barcode")}</th>
                     <th className="px-3 py-2" />
@@ -136,6 +137,7 @@ export function ImportModal({ kind = "products", clients, isSuperAdmin, onClose,
                   {result.rows.map((r) => (
                     <tr key={r.row} className="border-t border-border">
                       <td className="px-3 py-2 text-muted">{r.row}</td>
+                      {kind !== "customers" && <td className="px-3 py-2 font-mono text-xs">{r.sku || "-"}</td>}
                       <td className="px-3 py-2">{r.name || "-"}</td>
                       <td className="px-3 py-2 text-onSurfaceSecondary">{(kind === "customers" ? r.pib : r.barcode) || "-"}</td>
                       <td className={`px-3 py-2 ${r.action === "error" ? "text-error" : "text-onSurfaceSecondary"}`}>
