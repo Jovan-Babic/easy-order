@@ -302,25 +302,34 @@ Ovde birate artikle na koje komercijalisti treba da obrate posebnu pažnju: neš
 
 ![Roba u fokusu](slike/admin/17-roba-u-fokusu.png)
 
-1. **Dodaj artikal u fokus**.
+1. **Dodaj artikal u fokus**. Ispod naslova piše koliko je artikala trenutno u fokusu i koliko ih najviše može biti (npr. **U fokusu: 2 od 20**).
 2. **Predlozi** – sistem sam predlaže artikle sa velikim viškom (zalihe za 90 dana i više, ili bez prodaje u poslednjih 30 dana) i artikle kojima ističe rok. Dodir na **Dodaj u fokus** otvara formu sa već izabranim razlogom.
 3. **Spisak artikala u fokusu** – razlog, napomena, preporučeni rabat, do kad je u fokusu i zaliha. **Izmeni** menja podatke, a **Ukloni iz fokusa** skida artikal sa liste.
-4. **Prodaja robe u fokusu** – izveštaj o prodaji ovih artikala (vidi niže).
+4. **Ograničenja** – važe za vašu firmu (vidi niže).
+5. **Prodaja robe u fokusu** – izveštaj o prodaji ovih artikala (vidi niže).
 
 ### Dodavanje artikla u fokus
 
 ![Dodavanje u fokus](slike/admin/18-fokus-dodaj.png)
 
 1. **Artikal** – potražite ga (polje **Pretraga artikala**) pa izaberite. Moguće su samo aktivni artikli koji još nisu u fokusu.
-2. **Razlog**: **Višak na lageru**, **Ističe rok**, **Akcija** ili **Ostalo**.
+2. **Razlog**: **Višak na lageru**, **Ističe rok**, **Akcija** ili **Ostalo**. **Ističe rok** može samo za artikal kome se prati rok trajanja (odeljak 5), jer inače komercijalista ne bi video nijedan datum.
 3. **Napomena za komercijaliste** – kratka poruka (do 300 znakova), npr. „Višak, ponudi svima“.
-4. **Preporučeni rabat** – opciono; upisujete bilo koju vrednost od 0 do 100 %. Ne mora da bude među dodatnim popustima artikla (odeljak 5): dok je artikal u fokusu, komercijalista sme da poruči baš tu vrednost. Kad artikal izađe iz fokusa, ta vrednost više ne važi za nove porudžbine. Komercijalista jednim dodirom primenjuje preporuku ili izabere drugu vrednost sa liste dodatnih popusta.
+4. **Preporučeni rabat** – opciono; upisujete bilo koju vrednost od 0 do 100 %. Ne mora da bude među dodatnim popustima artikla (odeljak 5): dok je artikal u fokusu, komercijalista sme da poruči baš tu vrednost. Kad artikal izađe iz fokusa, ta vrednost više ne važi za nove porudžbine. Ako je rabat veći od granice iz **Ograničenja** (podrazumevano 50 %), portal pita da li ste sigurni – zaštita od greške u kucanju (npr. 90 umesto 9). Komercijalista jednim dodirom primenjuje preporuku ili izabere drugu vrednost sa liste dodatnih popusta.
 5. **U fokusu do** – opciono. Posle tog datuma artikal sam izlazi iz fokusa.
 6. **Sačuvaj**.
+
+Ako je izabrani artikal neaktivan ili nema zalihu, forma to napiše žutim upozorenjem. Artikal ipak možete da sačuvate u fokusu.
 
 Šta vide komercijalisti: narandžastu oznaku sa razlogom i napomenom, preporučeni popust sa dugmetom **Primeni**, a artikli u fokusu su na vrhu kataloga. Kod razloga **Ističe rok** vide **datum isteka i količinu** koja ističe (to je jedino mesto gde komercijalisti vide rok) i dužni su da kupca upozore.
 
 > Neaktivan artikal se ne prikazuje komercijalistima ni kad je u fokusu.
+
+### Ograničenja
+- **Najviše artikala u fokusu** – podrazumevano 20. Kad je granica dostignuta, novi artikal se ne može dodati dok neki ne uklonite ili mu ne istekne datum **U fokusu do**. 0 znači bez ograničenja. Previše artikala u fokusu gubi smisao, jer su svi na vrhu kataloga.
+- **Rabat iznad kog se traži potvrda (%)** – podrazumevano 50. Veći rabat je dozvoljen, ali ga morate potvrditi.
+
+Prazno polje vraća podrazumevanu vrednost. Promenu sačuvajte dugmetom **Sačuvaj** u tom delu.
 
 ### Prodaja robe u fokusu
 Ispod liste je izveštaj: izaberite period (**Od / Do**, podrazumevano tekući mesec) i vidite ukupnu vrednost i broj porudžbina sa artiklima iz fokusa, prodaju po artiklu i po komercijalisti. Računaju se stavke koje su **bile u fokusu u trenutku naručivanja**, bez otkazanih i odbijenih porudžbina.

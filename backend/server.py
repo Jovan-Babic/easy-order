@@ -7610,6 +7610,9 @@ async def stock_movements(
 FOCUS_REASONS = ("stock", "expiry", "promo", "other")
 FOCUS_SUGGESTION_COVER_DAYS = 90  # stock lasting longer than this at the last 30 days' pace -> suggestion
 FOCUS_SUGGESTION_LIMIT = 10
+# Per-client limits (clients.focus_settings, edited by the client's admin); these are the defaults.
+FOCUS_DEFAULT_MAX_ITEMS = 20  # items in focus at once (ended ones don't count); 0 = no limit
+FOCUS_DEFAULT_DISCOUNT_WARN = 50.0  # a recommended discount above this needs `confirm_high_discount`
 
 
 class FocusInput(BaseModel):
@@ -7621,6 +7624,20 @@ class FocusInput(BaseModel):
     recommended_discount: Optional[float] = Field(default=None, ge=0, le=100)
     active_to: Optional[str] = None  # YYYY-MM-DD, last day in focus; None = until removed
     client_id: Optional[str] = None  # superadmin writes only
+    # A discount above the client's `discount_warn_above` is refused (409) unless the admin confirmed it.
+    confirm_high_discount: bool = False
+
+
+class FocusSettings(BaseModel):
+    max_items: int = FOCUS_DEFAULT_MAX_ITEMS  # 0 = no limit
+    discount_warn_above: float = FOCUS_DEFAULT_DISCOUNT_WARN
+
+
+class FocusSettingsInput(BaseModel):
+    # None = back to the default
+    max_items: Optional[int] = Field(default=None, ge=0, le=1000)
+    discount_warn_above: Optional[float] = Field(default=None, ge=0, le=100)
+    client_id: Optional[str] = None  # superadmin only
 
 
 class FocusItemOut(BaseModel):
@@ -7640,6 +7657,8 @@ class FocusItemOut(BaseModel):
     next_expiry: Optional[str] = None
     created_at: str = ""
     created_by_name: Optional[str] = None
+    # Soft warnings on save (nothing is refused): "inactive" (reps don't see it), "no_stock" (tracked stock <= 0).
+    warnings: List[str] = Field(default_factory=list)
 
 
 class FocusSuggestion(BaseModel):
@@ -7659,6 +7678,7 @@ class FocusSuggestion(BaseModel):
 class FocusList(BaseModel):
     items: List[FocusItemOut]
     suggestions: List[FocusSuggestion]
+    settings: FocusSettings = Field(default_factory=FocusSettings)
 
 
 def _focus_is_active(doc: dict) -> bool:
@@ -7715,9 +7735,41 @@ async def _focus_by_product(scope: dict) -> Dict[str, FocusInfo]:
     return out
 
 
-async def _validated_focus(inp: FocusInput, product: dict) -> dict:
+async def _focus_settings(client_id: str) -> FocusSettings:
+    client = await db.clients.find_one({"id": client_id}, {"_id": 0, "focus_settings": 1}) or {}
+    stored = client.get("focus_settings") or {}
+    return FocusSettings(**{k: v for k, v in stored.items() if v is not None and k in FocusSettings.model_fields})
+
+
+def _focus_warnings(product: dict) -> List[str]:
+    warnings = []
+    if product.get("active", True) is False:
+        warnings.append("inactive")
+    if product.get("stock_qty") is not None and product["stock_qty"] <= 0:
+        warnings.append("no_stock")
+    return warnings
+
+
+async def _check_focus_limit(client_id: str, settings: FocusSettings, exclude_id: Optional[str] = None) -> None:
+    """Refuse one more active item once the client's limit is reached (ended items don't count)."""
+    if not settings.max_items:
+        return
+    query: dict = {"client_id": client_id}
+    if exclude_id:
+        query["id"] = {"$ne": exclude_id}
+    active = [d async for d in db.focus_items.find(query, {"_id": 0, "active_to": 1}) if _focus_is_active(d)]
+    if len(active) >= settings.max_items:
+        raise HTTPException(status_code=409, detail=f"Focus limit reached: {settings.max_items}")
+
+
+async def _validated_focus(
+    inp: FocusInput, product: dict, settings: FocusSettings, previous_discount: Optional[float] = None,
+) -> dict:
     if inp.reason not in FOCUS_REASONS:
         raise HTTPException(status_code=400, detail="Invalid focus reason")
+    if inp.reason == "expiry" and not product.get("track_expiry"):
+        # Sales reps would see no date at all: the reason only makes sense with dated batches.
+        raise HTTPException(status_code=400, detail="Reason expiry needs expiry tracking")
     note = (inp.note or "").strip()
     if len(note) > 300:
         raise HTTPException(status_code=400, detail="Note is too long (max 300 characters)")
@@ -7728,6 +7780,13 @@ async def _validated_focus(inp: FocusInput, product: dict) -> dict:
             raise HTTPException(status_code=400, detail="active_to is in the past")
     # The sales rep applies it as the additional discount (the supplier one is fixed); 0 means "no suggestion".
     recommended = round(float(inp.recommended_discount), 2) or None if inp.recommended_discount is not None else None
+    if (
+        recommended is not None and recommended > settings.discount_warn_above
+        and recommended != previous_discount and not inp.confirm_high_discount
+    ):
+        # Not a ban (a big discount on goods about to expire can be right), only a second look:
+        # while the item is in focus the reps can apply this value on orders straight away.
+        raise HTTPException(status_code=409, detail=f"Discount above {settings.discount_warn_above:g}% needs confirmation")
     return {"reason": inp.reason, "note": note, "recommended_discount": recommended, "active_to": active_to}
 
 
@@ -7827,7 +7886,22 @@ async def list_focus(
             created_at=d.get("created_at", ""), created_by_name=d.get("created_by_name"),
         ))
     taken = {d["product_id"] for d in docs}
-    return FocusList(items=items, suggestions=await _focus_suggestions(scope["client_id"], taken))
+    return FocusList(
+        items=items, suggestions=await _focus_suggestions(scope["client_id"], taken),
+        settings=await _focus_settings(scope["client_id"]),
+    )
+
+
+@api_router.put("/focus/settings", response_model=FocusSettings)
+async def update_focus_settings(
+    inp: FocusSettingsInput, current_user: User = Depends(require_module(Module.FOCUS, Role.SUPERADMIN, Role.ADMIN))
+):
+    """The client's own limits for goods in focus (admin; superadmin passes client_id). None = default."""
+    client_id = await resolve_write_client_id(current_user, inp.client_id)
+    values = {"max_items": inp.max_items, "discount_warn_above": inp.discount_warn_above}
+    await db.clients.update_one({"id": client_id}, {"$set": {"focus_settings": values}})
+    await _audit(current_user, "focus.settings", "client", client_id, None, client_id, data=values)
+    return await _focus_settings(client_id)
 
 
 @api_router.post("/focus", response_model=FocusItemOut)
@@ -7842,7 +7916,10 @@ async def add_focus(
         raise HTTPException(status_code=404, detail="Not found")
     if await db.focus_items.find_one({"client_id": client_id, "product_id": product["id"]}):
         raise HTTPException(status_code=409, detail="Product is already in focus")
-    values = await _validated_focus(inp, product)
+    settings = await _focus_settings(client_id)
+    values = await _validated_focus(inp, product, settings)
+    if _focus_is_active(values):
+        await _check_focus_limit(client_id, settings)
     entry_id = str(uuid.uuid4())
     doc = {
         "id": entry_id, "client_id": client_id, "product_id": product["id"], **values,
@@ -7852,7 +7929,8 @@ async def add_focus(
     return FocusItemOut(
         id=entry_id, client_id=client_id, product_id=product["id"], product_name=product["name"],
         image=product.get("image", ""), product_active=product.get("active", True) is not False,
-        stock_qty=product.get("stock_qty"), unit=product.get("unit") or "kom", created_at=doc["created_at"], created_by_name=current_user.name, **values,
+        stock_qty=product.get("stock_qty"), unit=product.get("unit") or "kom", created_at=doc["created_at"], created_by_name=current_user.name,
+        warnings=_focus_warnings(product), **values,
     )
 
 
@@ -7946,13 +8024,16 @@ async def update_focus(
     product = await db.products.find_one({"id": doc["product_id"]}, {"_id": 0})
     if not product:
         raise HTTPException(status_code=404, detail="Not found")
-    values = await _validated_focus(inp, product)
+    settings = await _focus_settings(doc["client_id"])
+    values = await _validated_focus(inp, product, settings, previous_discount=doc.get("recommended_discount"))
+    if _focus_is_active(values) and not _focus_is_active(doc):
+        await _check_focus_limit(doc["client_id"], settings, exclude_id=focus_id)  # an ended item brought back
     await db.focus_items.update_one({"id": focus_id}, {"$set": values})
     return FocusItemOut(
         id=focus_id, client_id=doc["client_id"], product_id=product["id"], product_name=product["name"],
         image=product.get("image", ""), product_active=product.get("active", True) is not False,
         stock_qty=product.get("stock_qty"), unit=product.get("unit") or "kom", created_at=doc.get("created_at", ""),
-        created_by_name=doc.get("created_by_name"), **values,
+        created_by_name=doc.get("created_by_name"), warnings=_focus_warnings(product), **values,
     )
 
 

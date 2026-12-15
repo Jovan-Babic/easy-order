@@ -53,8 +53,19 @@ type Report = {
   products: Array<{ product_id: string; product_name: string; unit_symbol: string; unit_factor: number; qty: number; revenue: number; orders: number }>;
   reps: Array<{ user_id: string | null; name: string; revenue: number; orders: number }>;
 };
-type Product = { id: string; name: string; sku?: string | null; active?: boolean; additional_discounts?: number[] };
-type Draft = { id?: string; product_id: string; reason: Reason; note: string; discount: string; active_to: string };
+type Product = {
+  id: string;
+  name: string;
+  sku?: string | null;
+  active?: boolean;
+  additional_discounts?: number[];
+  track_expiry?: boolean;
+  stock_qty?: number | null;
+};
+// `confirmed`: the discount the item already had (accepted before), asked about again only when it changes.
+type Draft = { id?: string; product_id: string; reason: Reason; note: string; discount: string; active_to: string; confirmed?: number | null };
+type Settings = { max_items: number; discount_warn_above: number };
+const DEFAULT_SETTINGS: Settings = { max_items: 20, discount_warn_above: 50 };
 
 const emptyDraft: Draft = { product_id: "", reason: "stock", note: "", discount: "", active_to: "" };
 
@@ -81,6 +92,9 @@ export default function FocusPage() {
   });
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [report, setReport] = useState<Report | null>(null);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [limitsDraft, setLimitsDraft] = useState({ max_items: "", discount_warn_above: "" });
+  const [limitsMsg, setLimitsMsg] = useState("");
 
   useEffect(() => {
     fetch(`/api/focus/report?from_date=${from}&to_date=${to}`)
@@ -96,6 +110,10 @@ export default function FocusPage() {
         const data = await f.json();
         setItems(data.items);
         setSuggestions(data.suggestions);
+        if (data.settings) {
+          setSettings(data.settings);
+          setLimitsDraft({ max_items: String(data.settings.max_items), discount_warn_above: String(data.settings.discount_warn_above) });
+        }
       }
       if (p.ok) setProducts(await p.json());
     } catch {
@@ -116,6 +134,13 @@ export default function FocusPage() {
         .slice(0, 50),
     [products, taken, search],
   );
+  const activeCount = items.filter((i) => !i.ended).length;
+  const draftWarnings = selected
+    ? [
+        ...(selected.active === false ? [t("focusWarnInactive")] : []),
+        ...(selected.stock_qty != null && selected.stock_qty <= 0 ? [t("focusWarnNoStock")] : []),
+      ]
+    : [];
   const discountOptions = useMemo(() => {
     if (!selected) return [];
     return [...new Set(selected.additional_discounts ?? [])].filter((d) => d > 0).sort((a, b) => a - b);
@@ -135,19 +160,25 @@ export default function FocusPage() {
       note: i.note,
       discount: i.recommended_discount == null ? "" : String(i.recommended_discount),
       active_to: i.active_to ?? "",
+      confirmed: i.recommended_discount,
     });
   };
 
   const save = async () => {
     if (!draft || !draft.product_id) return;
+    const discount = draft.discount === "" ? null : Number(draft.discount);
+    // Above the company's limit: a second look before the reps can apply it (the backend asks the same).
+    const high = discount != null && discount > settings.discount_warn_above && discount !== draft.confirmed;
+    if (high && !window.confirm(t("focusHighDiscountConfirm").replace("{d}", String(discount)).replace("{max}", String(settings.discount_warn_above)))) return;
     setBusy(true);
     setError("");
     const body = {
       ...(draft.id ? {} : { product_id: draft.product_id }),
       reason: draft.reason,
       note: draft.note,
-      recommended_discount: draft.discount === "" ? null : Number(draft.discount),
+      recommended_discount: discount,
       active_to: draft.active_to || null,
+      confirm_high_discount: high,
     };
     try {
       const res = await fetch(draft.id ? `/api/focus/${draft.id}` : "/api/focus", {
@@ -165,6 +196,24 @@ export default function FocusPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveLimits = async () => {
+    setLimitsMsg("");
+    const num = (v: string) => (v.trim() === "" ? null : Number(v));
+    const res = await fetch("/api/focus/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ max_items: num(limitsDraft.max_items), discount_warn_above: num(limitsDraft.discount_warn_above) }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setLimitsMsg(localizedDetail(out.detail, t, t("saveFailed")));
+      return;
+    }
+    setSettings(out);
+    setLimitsDraft({ max_items: String(out.max_items), discount_warn_above: String(out.discount_warn_above) });
+    setLimitsMsg(t("focusLimitsSaved"));
   };
 
   const remove = async (i: FocusItem) => {
@@ -200,9 +249,14 @@ export default function FocusPage() {
           {t("focusAdd")}
         </button>
       </div>
-      <p className="mb-6 text-sm text-muted">{t("focusIntro")}</p>
+      <p className="mb-1 text-sm text-muted">{t("focusIntro")}</p>
+      <p className="mb-6 text-sm font-semibold text-onSurface" data-testid="focus-count">
+        {settings.max_items
+          ? t("focusCount").replace("{n}", String(activeCount)).replace("{max}", String(settings.max_items))
+          : t("focusCountNoLimit").replace("{n}", String(activeCount))}
+      </p>
 
-      <section className="mb-8">
+      <section className="mb-8" data-testid="focus-suggestions">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">{t("focusSuggestions")}</h2>
         <p className="mb-2 text-xs text-muted">{t("focusSuggestionsHint")}</p>
         {suggestions.length === 0 ? (
@@ -269,6 +323,25 @@ export default function FocusPage() {
           </tbody>
         </table>
       </div>
+
+      <section className="mt-10" data-testid="focus-limits">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-muted">{t("focusLimits")}</h2>
+        <p className="mb-3 text-xs text-muted">{t("focusLimitsHint")}</p>
+        <div className="flex flex-wrap items-end gap-4 rounded-lg bg-surfaceSecondary p-4 shadow-sm">
+          <div className="w-64">
+            <Field label={t("focusMaxItems")}>
+              <input type="number" min={0} max={1000} className={fieldInput} value={limitsDraft.max_items} onChange={(e) => setLimitsDraft({ ...limitsDraft, max_items: e.target.value })} />
+            </Field>
+          </div>
+          <div className="w-64">
+            <Field label={t("focusDiscountWarn")}>
+              <input type="number" min={0} max={100} step="any" className={fieldInput} value={limitsDraft.discount_warn_above} onChange={(e) => setLimitsDraft({ ...limitsDraft, discount_warn_above: e.target.value })} />
+            </Field>
+          </div>
+          <button className={primary} onClick={saveLimits}>{t("save")}</button>
+          {limitsMsg && <p className="text-sm text-onSurfaceSecondary">{limitsMsg}</p>}
+        </div>
+      </section>
 
       <section className="mt-10">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">{t("focusReport")}</h2>
@@ -363,9 +436,12 @@ export default function FocusPage() {
               <Field label={t("focusReason")}>
                 <select className={fieldInput} value={draft.reason} onChange={(e) => setDraft({ ...draft, reason: e.target.value as Reason })}>
                   {REASONS.map((r) => (
-                    <option key={r} value={r}>{t(REASON_KEY[r])}</option>
+                    <option key={r} value={r} disabled={r === "expiry" && !!selected && !selected.track_expiry}>{t(REASON_KEY[r])}</option>
                   ))}
                 </select>
+                {selected && !selected.track_expiry && (
+                  <p className={`mt-1 text-xs ${draft.reason === "expiry" ? "text-error" : "text-muted"}`}>{t("focusExpiryNeedsTracking")}</p>
+                )}
               </Field>
               <Field label={t("focusNote")}>
                 <textarea className={fieldInput} rows={2} maxLength={300} placeholder={t("focusNoteHint")} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
@@ -393,6 +469,9 @@ export default function FocusPage() {
                 <input type="date" className={fieldInput} value={draft.active_to} onChange={(e) => setDraft({ ...draft, active_to: e.target.value })} />
               </Field>
             </div>
+            {draftWarnings.map((w) => (
+              <p key={w} className="mt-3 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">{w}</p>
+            ))}
             {error && <p className="mt-3 text-sm text-error">{error}</p>}
             <div className="mt-5 flex justify-end gap-2">
               <button className={secondary} onClick={() => setDraft(null)}>{t("cancel")}</button>

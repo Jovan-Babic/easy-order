@@ -13,11 +13,13 @@ const KNOWN: Record<string, TranslationKey> = {
   "User has orders - deactivate the account instead of deleting it": "errUserHasOrders",
   "Use change-password to change your own password": "errOwnPassword",
   "Product code may only contain letters, digits and - . / _ (max 32 characters)": "errSkuChars",
+  "Reason expiry needs expiry tracking": "errFocusExpiryTracking",
 };
 
 const PREFIXED: Array<[string, TranslationKey]> = [
   ["Product code already used by product: ", "errSkuUsed"],
   ["Barcode already used by product: ", "errBarcodeUsed"],
+  ["Focus limit reached: ", "errFocusLimit"],
 ];
 
 // FastAPI validation errors arrive as a list of { loc, msg }: show them as "field: message".
