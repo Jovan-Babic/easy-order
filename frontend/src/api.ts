@@ -147,6 +147,8 @@ export type Visit = {
   phone: string;
   zone_name: string | null;
   last_order: string | null;
+  route_stop_id?: string | null;
+  per_month?: number | null;
 };
 export type DueRow = {
   customer_id: string;

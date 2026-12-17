@@ -71,7 +71,6 @@ def test_zones(superadmin_client):
     assert S.rep1.post(f"{API}/zones", json={"name": "X"}).status_code == 403
     z = S.admin.post(f"{API}/zones", json={"name": "Prazna"}).json()
     assert S.admin.put(f"{API}/zones/{z['id']}", json={"name": "Prazna zona"}).json()["name"] == "Prazna zona"
-    assert S.admin.delete(f"{API}/zones/{S.zone_ns['id']}").status_code == 409  # customers use it
     assert S.admin.delete(f"{API}/zones/{z['id']}").status_code == 200
     # another client's zone is invisible
     _, other = _client_with_visits(superadmin_client)

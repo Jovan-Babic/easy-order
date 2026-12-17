@@ -127,8 +127,6 @@ export default function CustomersPage() {
         payment_terms_days: form.payment_terms_days.trim() === "" ? null : Number(form.payment_terms_days),
       };
       if (hasVisits) {
-        payload.visit_every_days = Number(form.visit_every_days) || 0; // 0 = not in rotation
-        payload.visit_channel = form.visit_channel;
         payload.zone_id = form.zone_id; // "" = no zone
       }
       if (isSuperAdmin && !editingId) payload.client_id = form.client_id;
@@ -257,23 +255,6 @@ export default function CustomersPage() {
           </div>
           {hasVisits && (
             <div className="grid grid-cols-3 gap-3">
-              <Field label={t("visitEvery")}>
-                <select value={form.visit_every_days} onChange={(e) => setForm({ ...form, visit_every_days: e.target.value })} className={fieldInput}>
-                  <option value="">{t("visitNotInRotation")}</option>
-                  {[7, 14, 30].map((d) => (
-                    <option key={d} value={String(d)}>{t("visitEveryDays").replace("{n}", String(d))}</option>
-                  ))}
-                  {form.visit_every_days && ![7, 14, 30].includes(Number(form.visit_every_days)) && (
-                    <option value={form.visit_every_days}>{t("visitEveryDays").replace("{n}", form.visit_every_days)}</option>
-                  )}
-                </select>
-              </Field>
-              <Field label={t("visitChannel")}>
-                <select value={form.visit_channel} onChange={(e) => setForm({ ...form, visit_channel: e.target.value as "visit" | "call" })} className={fieldInput}>
-                  <option value="visit">{t("visitChannelVisit")}</option>
-                  <option value="call">{t("visitChannelCall")}</option>
-                </select>
-              </Field>
               <Field label={t("visitZone")}>
                 <select value={form.zone_id} onChange={(e) => setForm({ ...form, zone_id: e.target.value })} className={fieldInput}>
                   <option value="">{t("visitNoZone")}</option>

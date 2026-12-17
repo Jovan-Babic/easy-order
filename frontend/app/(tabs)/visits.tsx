@@ -9,26 +9,44 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
-import { api, ApiError, DueRow, Visit, VisitSuggestion } from "@/src/api";
+import { api, ApiError, Visit } from "@/src/api";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 
-type Mode = "today" | "week" | "due";
+type Mode = "today" | "week" | "month";
 
 // Dates are plain YYYY-MM-DD strings from the phone's calendar.
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const addDays = (s: string, n: number) => {
+const parse = (s: string) => {
   const [y, m, d] = s.split("-").map(Number);
-  return iso(new Date(y, m - 1, d + n));
+  return new Date(y, m - 1, d);
 };
-const mondayOf = (s: string) => {
-  const [y, m, d] = s.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  return iso(new Date(y, m - 1, d - ((date.getDay() + 6) % 7)));
+const addDays = (s: string, n: number) => {
+  const d = parse(s);
+  return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
+};
+const weekdayOf = (s: string) => (parse(s).getDay() + 6) % 7; // Monday = 0
+const mondayOf = (s: string) => addDays(s, -weekdayOf(s));
+const firstOfMonth = (s: string, shift = 0) => {
+  const d = parse(s);
+  return iso(new Date(d.getFullYear(), d.getMonth() + shift, 1));
+};
+// 6 weeks, Monday first, around the month of `month` (its first day)
+const monthGrid = (month: string) => {
+  const start = mondayOf(month);
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
 };
 const dmy = (s: string | null) => formatDate(s);
 const WEEKDAY: Record<"sr" | "en", string[]> = {
   sr: ["Ponedeljak", "Utorak", "Sreda", "Četvrtak", "Petak", "Subota", "Nedelja"],
   en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+};
+const WEEKDAY_SHORT: Record<"sr" | "en", string[]> = {
+  sr: ["Pon", "Uto", "Sre", "Čet", "Pet", "Sub", "Ned"],
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+};
+const MONTHS: Record<"sr" | "en", string[]> = {
+  sr: ["Januar", "Februar", "Mart", "April", "Maj", "Jun", "Jul", "Avgust", "Septembar", "Oktobar", "Novembar", "Decembar"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
 };
 
 const detailOf = (e: unknown) => {
@@ -43,6 +61,7 @@ const detailOf = (e: unknown) => {
   return "";
 };
 
+// The sales rep's route (made by the admin on the portal): today, this and next week, and a month calendar.
 export default function VisitsScreen() {
   const { t, lang, showToast } = useApp();
   const router = useRouter();
@@ -51,9 +70,9 @@ export default function VisitsScreen() {
   const week = mondayOf(today);
 
   const [mode, setMode] = useState<Mode>("today");
+  const [month, setMonth] = useState(firstOfMonth(today));
+  const [day, setDay] = useState(today);
   const [plan, setPlan] = useState<Visit[]>([]);
-  const [due, setDue] = useState<DueRow[]>([]);
-  const [suggestion, setSuggestion] = useState<VisitSuggestion | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -62,19 +81,21 @@ export default function VisitsScreen() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const grid = useMemo(() => monthGrid(month), [month]);
   const load = useCallback(async () => {
     try {
       setFailed(false);
-      const [p, d] = await Promise.all([api.visitsPlan(addDays(today, -14), addDays(week, 6)), api.visitsDue(7)]);
-      setPlan(p);
-      setDue(d);
+      // the last two weeks (what was left behind), the next two weeks and the shown month
+      const from = [addDays(today, -14), grid[0]].sort()[0];
+      const to = [addDays(week, 13), grid[grid.length - 1]].sort()[1];
+      setPlan(await api.visitsPlan(from, to));
     } catch {
       setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [today, week]);
+  }, [today, week, grid]);
 
   useFocusEffect(
     useCallback(() => {
@@ -82,9 +103,21 @@ export default function VisitsScreen() {
     }, [load])
   );
 
-  const behind = plan.filter((v) => v.status === "planned" && v.date < today);
+  const behind = plan.filter((v) => v.status === "planned" && v.date < today && v.date >= addDays(today, -14));
   const todays = plan.filter((v) => v.date === today);
-  const weeks = plan.filter((v) => v.date >= week);
+  const twoWeeks = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(week, i)), [week]);
+  const weekCount = plan.filter((v) => v.date >= week && v.date <= addDays(week, 13)).length;
+
+  const inMonth = plan.filter((v) => v.date.slice(0, 7) === month.slice(0, 7));
+  const marks = useMemo(() => {
+    const out: Record<string, { total: number; done: number }> = {};
+    for (const v of plan) {
+      const m = (out[v.date] ??= { total: 0, done: 0 });
+      m.total += 1;
+      if (v.status === "done") m.done += 1;
+    }
+    return out;
+  }, [plan]);
 
   const confirmDialog = async () => {
     if (!dialog) return;
@@ -109,85 +142,50 @@ export default function VisitsScreen() {
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`).catch(() => {});
   };
 
-  const suggest = async () => {
-    try {
-      setSuggestion(await api.visitsSuggest(today, addDays(week, 6)));
-    } catch (e) {
-      Alert.alert(detailOf(e));
-    }
-  };
-  const acceptSuggestion = async () => {
-    if (!suggestion) return;
-    try {
-      await api.visitsAdd(suggestion.days.flatMap((d) => d.items.map((r) => ({ customer_id: r.customer_id, date: d.date }))));
-      setSuggestion(null);
-      await load();
-    } catch (e) {
-      Alert.alert(detailOf(e));
-    }
-  };
-  const addToToday = async (r: DueRow) => {
-    try {
-      await api.visitsAdd([{ customer_id: r.customer_id, date: today }]);
-      showToast(t("visitsAddedToday"));
-      await load();
-    } catch (e) {
-      Alert.alert(detailOf(e));
-    }
-  };
-
   const statusText = { planned: t("visitsStatusPlanned"), done: t("visitsStatusDone"), skipped: t("visitsStatusSkipped") } as const;
   const statusColor = { planned: colors.muted, done: colors.success, skipped: colors.warning } as const;
-  const dueText = (r: DueRow) =>
-    r.last_visit === null && r.days_overdue > 0
-      ? `${t("visitsNeverVisited")} · ${t("visitsLate").replace("{n}", String(r.days_overdue))}`
-      : r.days_overdue > 0
-      ? t("visitsLate").replace("{n}", String(r.days_overdue))
-      : r.days_overdue === 0
-      ? t("visitsDueToday")
-      : t("visitsDueIn").replace("{n}", String(-r.days_overdue));
 
-  const renderVisit = (v: Visit) => {
-    const call = v.channel === "call";
-    return (
-      <View key={v.id} style={styles.card} testID={`visit-${v.id}`}>
-        <View style={styles.cardHead}>
-          <Ionicons name={call ? "call-outline" : "storefront-outline"} size={20} color={colors.brand} />
-          <Text style={styles.cardTitle} numberOfLines={2}>{v.customer_name}</Text>
-          <Text style={[styles.status, { color: statusColor[v.status] }]}>{statusText[v.status]}</Text>
-        </View>
-        <Text style={styles.sub}>{[v.street, v.city].filter(Boolean).join(", ") || v.address}</Text>
-        <View style={styles.metaRow}>
-          {v.zone_name && <Text style={styles.chip}>{v.zone_name}</Text>}
-          <Text style={styles.meta}>{v.last_order ? t("visitsLastOrder").replace("{d}", dmy(v.last_order)) : t("visitsNoOrderYet")}</Text>
-        </View>
-        {v.date !== today && <Text style={styles.meta}>{WEEKDAY[lang][(new Date(v.date).getDay() + 6) % 7]}, {dmy(v.date)}</Text>}
-        {v.note && <Text style={styles.note}>„{v.note}“</Text>}
-        {v.status === "planned" && (
-          <View style={styles.actions}>
-            {v.phone ? (
-              <Action icon="call" label={t("visitsCall")} onPress={() => Linking.openURL(`tel:${v.phone}`).catch(() => {})} />
-            ) : null}
-            {!call && <Action icon="navigate" label={t("visitsNavigate")} onPress={() => openMaps(v)} />}
-            <Action icon="cart" label={t("visitsOrder")} onPress={() => router.navigate({ pathname: "/", params: { customer: v.customer_id, visit: v.id } })} />
-            <Action icon="checkmark-circle" label={call ? t("visitsCalled") : t("visitsDone")} primary onPress={() => { setNote(""); setDialog({ visit: v, action: "done" }); }} />
-            <Action icon="close-circle-outline" label={t("visitsSkip")} onPress={() => { setNote(""); setDialog({ visit: v, action: "skip" }); }} />
-          </View>
-        )}
+  const renderVisit = (v: Visit) => (
+    <View key={v.id} style={styles.card} testID={`visit-${v.id}`}>
+      <View style={styles.cardHead}>
+        <Ionicons name="storefront-outline" size={20} color={colors.brand} />
+        <Text style={styles.cardTitle} numberOfLines={2}>{v.customer_name}</Text>
+        <Text style={[styles.status, { color: statusColor[v.status] }]}>{statusText[v.status]}</Text>
       </View>
-    );
-  };
+      <Text style={styles.sub}>{[v.street, v.city].filter(Boolean).join(", ") || v.address}</Text>
+      <View style={styles.metaRow}>
+        {v.zone_name && <Text style={styles.chip}>{v.zone_name}</Text>}
+        {v.per_month ? <Text style={styles.chip}>{t("visitsPerMonth").replace("{n}", String(v.per_month))}</Text> : null}
+        <Text style={styles.meta}>{v.last_order ? t("visitsLastOrder").replace("{d}", dmy(v.last_order)) : t("visitsNoOrderYet")}</Text>
+      </View>
+      {v.date !== today && mode === "today" && <Text style={styles.meta}>{WEEKDAY[lang][weekdayOf(v.date)]}, {dmy(v.date)}</Text>}
+      {v.note && <Text style={styles.note}>„{v.note}“</Text>}
+      {v.status === "planned" && v.date <= today && (
+        <View style={styles.actions}>
+          {v.phone ? (
+            <Action icon="call" label={t("visitsCall")} onPress={() => Linking.openURL(`tel:${v.phone}`).catch(() => {})} />
+          ) : null}
+          <Action icon="navigate" label={t("visitsNavigate")} onPress={() => openMaps(v)} />
+          <Action icon="cart" label={t("visitsOrder")} onPress={() => router.navigate({ pathname: "/", params: { customer: v.customer_id, visit: v.id } })} />
+          <Action icon="checkmark-circle" label={t("visitsDone")} primary onPress={() => { setNote(""); setDialog({ visit: v, action: "done" }); }} />
+          <Action icon="close-circle-outline" label={t("visitsSkip")} onPress={() => { setNote(""); setDialog({ visit: v, action: "skip" }); }} />
+        </View>
+      )}
+    </View>
+  );
 
-  const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
+  const monthDone = inMonth.filter((v) => v.status === "done").length;
+  const monthSkipped = inMonth.filter((v) => v.status === "skipped").length;
+  const dayList = plan.filter((v) => v.date === day);
 
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <Text style={styles.headerTitle}>{t("visits")}</Text>
         <View style={styles.segment}>
-          {(["today", "week", "due"] as Mode[]).map((m) => (
+          {(["today", "week", "month"] as Mode[]).map((m) => (
             <Pressable key={m} onPress={() => setMode(m)} style={[styles.segBtn, mode === m && styles.segBtnOn]} testID={`visits-mode-${m}`}>
-              <Text style={[styles.segText, mode === m && styles.segTextOn]}>{m === "today" ? t("visitsToday") : m === "week" ? t("visitsWeek") : t("visitsDue")}</Text>
+              <Text style={[styles.segText, mode === m && styles.segTextOn]}>{m === "today" ? t("visitsToday") : m === "week" ? t("visitsWeek") : t("visitsMonth")}</Text>
             </Pressable>
           ))}
         </View>
@@ -204,77 +202,101 @@ export default function VisitsScreen() {
         >
           {mode === "today" && (
             <>
+              {todays.length > 0 && (
+                <Text style={styles.summary}>
+                  {t("visitsMonthSummary")
+                    .replace("{done}", String(todays.filter((v) => v.status === "done").length))
+                    .replace("{total}", String(todays.length))
+                    .replace("{skipped}", String(todays.filter((v) => v.status === "skipped").length))}
+                </Text>
+              )}
+              {todays.length === 0 && <Text style={styles.empty}>{t("visitsNothingToday")}</Text>}
+              {todays.map(renderVisit)}
               {behind.length > 0 && (
                 <>
                   <Text style={styles.section}>{t("visitsBehind")}</Text>
                   {behind.map(renderVisit)}
                 </>
               )}
-              {todays.length === 0 && behind.length === 0 && <Text style={styles.empty}>{t("visitsNothingToday")}</Text>}
-              {todays.map(renderVisit)}
             </>
           )}
 
           {mode === "week" && (
             <>
-              <Pressable style={styles.suggestBtn} onPress={suggest} testID="visits-suggest">
-                <Ionicons name="sparkles-outline" size={18} color={colors.onBrand} />
-                <Text style={styles.suggestText}>{t("visitsSuggestWeek")}</Text>
-              </Pressable>
-              {suggestion && (
-                <View style={[styles.card, { borderColor: colors.brand, borderWidth: 1 }]}>
-                  <Text style={styles.meta}>{t("visitsSuggestionHint")}</Text>
-                  {suggestion.days.length === 0 && <Text style={styles.empty}>{t("visitsNothingDue")}</Text>}
-                  {suggestion.days.map((d) => (
-                    <View key={d.date} style={{ marginTop: spacing.sm }}>
-                      <Text style={styles.cardTitle}>{WEEKDAY[lang][(new Date(d.date).getDay() + 6) % 7]}, {dmy(d.date)}</Text>
-                      {d.items.map((r) => (
-                        <Text key={r.customer_id} style={styles.sub}>• {r.name}{r.zone_name ? ` (${r.zone_name})` : ""}</Text>
-                      ))}
-                    </View>
-                  ))}
-                  <View style={[styles.actions, { marginTop: spacing.md }]}>
-                    <Action icon="checkmark" label={t("visitsAcceptSuggestion")} primary onPress={acceptSuggestion} />
-                    <Action icon="close" label={t("visitsDiscard")} onPress={() => setSuggestion(null)} />
-                  </View>
-                </View>
-              )}
-              {weekDays.map((d) => {
-                const list = weeks.filter((v) => v.date === d);
-                if (list.length === 0) return null;
+              {weekCount === 0 && <Text style={styles.empty}>{t("visitsNothingWeek")}</Text>}
+              {twoWeeks.map((d, i) => {
+                const list = plan.filter((v) => v.date === d);
                 return (
                   <View key={d}>
-                    <Text style={styles.section}>{WEEKDAY[lang][(new Date(d).getDay() + 6) % 7]}, {dmy(d)}</Text>
-                    {list.map(renderVisit)}
+                    {(i === 0 || i === 7) && weekCount > 0 && (
+                      <Text style={styles.weekTitle}>{i === 0 ? t("visitsThisWeek") : t("visitsNextWeek")}</Text>
+                    )}
+                    {list.length > 0 && (
+                      <>
+                        <Text style={[styles.section, d === today && { color: colors.brand }]}>
+                          {WEEKDAY[lang][weekdayOf(d)]}, {dmy(d)} · {list.length}
+                        </Text>
+                        {list.map(renderVisit)}
+                      </>
+                    )}
                   </View>
                 );
               })}
-              {weeks.length === 0 && !suggestion && <Text style={styles.empty}>{t("visitsNothingToday")}</Text>}
             </>
           )}
 
-          {mode === "due" && (
+          {mode === "month" && (
             <>
-              {due.length === 0 && <Text style={styles.empty}>{t("visitsNothingDue")}</Text>}
-              {due.map((r) => (
-                <View key={r.customer_id} style={styles.card}>
-                  <View style={styles.cardHead}>
-                    <Ionicons name={r.channel === "call" ? "call-outline" : "storefront-outline"} size={20} color={colors.brand} />
-                    <Text style={styles.cardTitle} numberOfLines={2}>{r.name}</Text>
-                  </View>
-                  <Text style={styles.sub}>{[r.street, r.city].filter(Boolean).join(", ")}</Text>
-                  <View style={styles.metaRow}>
-                    <Text style={styles.chip}>{r.zone_name ?? t("visitsNoZone")}</Text>
-                    <Text style={[styles.meta, r.days_overdue > 0 && { color: colors.error, fontWeight: "800" }]}>{dueText(r)}</Text>
-                  </View>
-                  {r.planned.map((p) => (
-                    <Text key={p.visit_id} style={styles.warn}>{t("visitsInPlanOf").replace("{name}", p.user_name).replace("{date}", dmy(p.date))}</Text>
-                  ))}
-                  <View style={styles.actions}>
-                    <Action icon="add-circle-outline" label={t("visitsAddToday")} onPress={() => addToToday(r)} />
-                  </View>
+              <View style={styles.calCard} testID="visits-calendar">
+                <View style={styles.calHead}>
+                  <Pressable onPress={() => setMonth(firstOfMonth(month, -1))} hitSlop={10}>
+                    <Ionicons name="chevron-back" size={22} color={colors.brand} />
+                  </Pressable>
+                  <Text style={styles.calTitle}>{MONTHS[lang][parse(month).getMonth()]} {month.slice(0, 4)}</Text>
+                  <Pressable onPress={() => setMonth(firstOfMonth(month, 1))} hitSlop={10}>
+                    <Ionicons name="chevron-forward" size={22} color={colors.brand} />
+                  </Pressable>
                 </View>
-              ))}
+                <View style={styles.calRow}>
+                  {WEEKDAY_SHORT[lang].map((w) => (
+                    <Text key={w} style={styles.calWeekday}>{w}</Text>
+                  ))}
+                </View>
+                {[0, 1, 2, 3, 4, 5].map((r) => (
+                  <View key={r} style={styles.calRow}>
+                    {grid.slice(r * 7, r * 7 + 7).map((d) => {
+                      const m = marks[d];
+                      const sel = d === day;
+                      const other = d.slice(0, 7) !== month.slice(0, 7);
+                      const allDone = m && m.done === m.total;
+                      return (
+                        <Pressable
+                          key={d}
+                          onPress={() => setDay(d)}
+                          style={[styles.calDay, sel && styles.calDaySel, d === today && !sel && styles.calDayToday, other && { opacity: 0.35 }]}
+                          testID={`cal-${d}`}
+                        >
+                          <Text style={[styles.calNum, sel && { color: colors.onBrand }]}>{Number(d.slice(8))}</Text>
+                          {m ? (
+                            <Text style={[styles.calMark, sel ? { color: colors.onBrand } : { color: allDone ? colors.success : colors.warning }]}>
+                              {m.done}/{m.total}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.summary}>
+                {t("visitsMonthSummary")
+                  .replace("{done}", String(monthDone))
+                  .replace("{total}", String(inMonth.length))
+                  .replace("{skipped}", String(monthSkipped))}
+              </Text>
+              <Text style={styles.section}>{WEEKDAY[lang][weekdayOf(day)]}, {dmy(day)}</Text>
+              {dayList.length === 0 && <Text style={styles.empty}>{t("visitsDayEmpty")}</Text>}
+              {dayList.map(renderVisit)}
             </>
           )}
         </ScrollView>
@@ -339,8 +361,18 @@ const styles = StyleSheet.create({
   action: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.brand },
   actionPrimary: { backgroundColor: colors.brand },
   actionText: { fontSize: font.sm, fontWeight: "700", color: colors.brand },
-  suggestBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm, backgroundColor: colors.brand, padding: spacing.md, borderRadius: radius.lg, marginBottom: spacing.lg },
-  suggestText: { color: colors.onBrand, fontWeight: "800", fontSize: font.base },
+  summary: { fontSize: font.sm, fontWeight: "700", color: colors.onSurface, marginVertical: spacing.sm },
+  weekTitle: { fontSize: font.lg, fontWeight: "800", color: colors.onSurface, marginTop: spacing.md, marginBottom: spacing.xs },
+  calCard: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, padding: spacing.md, ...shadow.card },
+  calHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.sm },
+  calTitle: { fontSize: font.base, fontWeight: "800", color: colors.onSurface },
+  calRow: { flexDirection: "row" },
+  calWeekday: { flex: 1, textAlign: "center", fontSize: font.sm, fontWeight: "700", color: colors.muted, paddingVertical: 4 },
+  calDay: { flex: 1, alignItems: "center", paddingVertical: 6, margin: 1, borderRadius: radius.md, minHeight: 46 },
+  calDaySel: { backgroundColor: colors.brand },
+  calDayToday: { borderWidth: 1, borderColor: colors.brand },
+  calNum: { fontSize: font.base, fontWeight: "700", color: colors.onSurface },
+  calMark: { fontSize: 11, fontWeight: "800", marginTop: 2 },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "center", padding: spacing.xl },
   modalCard: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, padding: spacing.lg },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.md, minHeight: 72, textAlignVertical: "top", color: colors.onSurface },

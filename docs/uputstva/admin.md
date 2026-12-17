@@ -357,18 +357,45 @@ Kako se računa ostvarenje: porudžbine komercijaliste u izabranom periodu, čim
 <!-- modul: visits -->
 ## 12. Obilasci radnji
 
-Stranica **Obilasci** služi da komercijalisti znaju koje radnje da obiđu (ili pozovu), a vi vidite šta je planirano i obavljeno.
+Na stranici **Obilasci** pravite **rute** komercijalistima: koje radnje obilaze i koliko često. Komercijalista svoju rutu vidi u aplikaciji, na kartici **Obilazak**, i tamo beleži šta je obavio. Stranica ima dve kartice: **Plan** i **Zone**.
 
-**Priprema**
-1. Na stranici **Obilasci → Zone** napravite zone (npr. „Novi Sad centar", „Zrenjanin"). Zona grupiše radnje koje su blizu, pa se obilaze istog dana.
-2. U formi za **Kupca** podesite **Učestalost obilaska** (na 7, 14 ili 30 dana, ili „Nije u rotaciji"), **Način** (obilazak ili poziv) i **Zonu**.
-3. Na **Zone → Podešavanja plana** izaberite dane u nedelji u kojima se planira i najviše radnji dnevno u predlogu.
+**Plan**
 
-**Rad**
-- **Na redu:** radnje kojima je rok za obilazak blizu ili je prošao, grupisane po zonama. Rok je poslednja obavljena poseta (a za nove kupce dan unosa) plus učestalost. Označite radnje, izaberite komercijalistu i datum, pa **Dodaj u plan**. Ako je radnja već u tuđem planu, to piše uz nju.
-- **Plan:** izaberite komercijalistu i nedelju. **Predlog nedelje** slaže radnje koje su na redu po zonama i radnim danima. Predlog se ne čuva dok ga ne prihvatite. Posete možete da premeštate na drugi dan ili uklanjate.
-- **Izveštaj:** po komercijalisti: planirano, obavljeno, preskočeno, koliko je planiranih poseta kojima je prošao datum, uspešnost, i koliko kupaca kasni (po zonama).
-- Kupci su **zajednički**: svi komercijalisti vide sve kupce, a plan je po komercijalisti. Komercijalista sam može da napravi svoj plan iz aplikacije.
+![Obilasci - plan](slike/admin/24-obilasci-plan.png)
+
+1. **Komercijalista** – izaberite čiju rutu gledate.
+2. **Kreiraj rutu** – dodaje radnje na rutu (opis ispod).
+3. **Kratak pregled** – koliko je obilazaka ovog meseca obavljeno od planiranih i koliko je preskočeno.
+4. **Kalendar** – uz svaki dan stoji broj obiđenih od planiranih (npr. 1/2). Strelicama prelazite na drugi mesec. Kliknite dan da vidite njegove radnje.
+5. **Radnje izabranog dana** – status (Planirano, Obavljeno, Preskočeno), beleška komercijaliste, **učestalost** (možete je promeniti u padajućoj listi) i **Ukloni iz rute**.
+
+**Kreiranje rute**
+
+![Kreiraj rutu - dan](slike/admin/25-nova-ruta-dan.png)
+
+1. Izaberite **komercijalistu**.
+2. U kalendaru izaberite dan **prve posete** (ne može dan u prošlosti). Ruta se ponavlja **istog dana u nedelji**.
+3. Kliknite **Počni**.
+
+![Kreiraj rutu - kupci](slike/admin/26-nova-ruta-kupci.png)
+
+1. **Kupci iz zone** – suzite listu na jednu zonu (ili tražite po nazivu).
+2. **Lista kupaca** – štiklirajte radnje koje idu na rutu. Kupac koji je već na nečijoj ruti je siv i uz njega piše čiji je i kog dana: **jedan kupac može biti samo na jednoj ruti**, da se posete ne preklapaju.
+3. **Učestalost** – koliko puta mesečno se radnja obilazi: **1×** (svake 4 nedelje), **2×** (svake 2 nedelje) ili **4×** (svake nedelje, podrazumevano).
+4. **Sačuvaj rutu** – u zagradi je broj izabranih radnji.
+
+Rute pravi samo administrator. Kupca premeštate na drugu rutu tako što ga uklonite sa stare (**Ukloni iz rute**) i dodate na novu. Ako komercijalista jedan dan ne stigne do radnje, u aplikaciji je **preskoči uz belešku**; poseta se ne premešta na drugi dan.
+
+**Zone**
+
+![Obilasci - zone](slike/admin/27-obilasci-zone.png)
+
+1. **Kreiraj zonu** – upišite naziv (npr. „Novi Sad centar“), pa dodajte kupce. Zona grupiše radnje koje su blizu, pa se lakše biraju za istu rutu.
+2. **Lista zona** – sa brojem kupaca. Kliknite zonu da vidite njene kupce.
+3. **Dodaj kupce** (pretraga i štikliranje; kupac iz druge zone prelazi u ovu), **Preimenuj** i **Obriši zonu**. Brisanjem zone kupci ostaju, samo više nisu ni u jednoj zoni, a njihove rute se ne menjaju.
+4. **Izbaci iz zone** – kupac ostaje, samo bez zone.
+
+Zonu kupca možete da izaberete i u formi za **Kupca**.
 
 ---
 <!-- /modul -->

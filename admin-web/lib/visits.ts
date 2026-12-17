@@ -19,7 +19,24 @@ export type Visit = {
   zone_id: string | null;
   zone_name: string | null;
   last_order: string | null;
+  route_stop_id?: string | null; // a day of a route (id "route:..." until it is marked)
+  per_month?: number | null; // visits a month of that route stop
 };
+
+// A customer on a sales rep's route (V3): from start_date on, that weekday, 1 / 2 / 4 times a month.
+export type RouteStop = {
+  id: string;
+  user_id: string;
+  user_name: string;
+  customer_id: string;
+  customer_name: string;
+  start_date: string;
+  per_month: number;
+  weekday: number; // Monday = 0
+  zone_id: string | null;
+  zone_name: string | null;
+};
+export const PER_MONTH = [1, 2, 4] as const;
 
 export type DueRow = {
   customer_id: string;
@@ -73,3 +90,23 @@ export const WEEKDAYS: Record<"sr" | "en", string[]> = {
   en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
 };
 export const weekdayName = (iso: string, lang: "sr" | "en") => WEEKDAYS[lang][(parseIso(iso).getDay() + 6) % 7];
+
+export const MONTHS: Record<"sr" | "en", string[]> = {
+  sr: ["Januar", "Februar", "Mart", "April", "Maj", "Jun", "Jul", "Avgust", "Septembar", "Oktobar", "Novembar", "Decembar"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+};
+export const WEEKDAYS_SHORT: Record<"sr" | "en", string[]> = {
+  sr: ["Pon", "Uto", "Sre", "Čet", "Pet", "Sub", "Ned"],
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+};
+// The 6 weeks (Monday first) a month calendar shows; `month` is any day of the month.
+export const monthGrid = (month: string) => {
+  const first = `${month.slice(0, 7)}-01`;
+  const start = mondayOf(first);
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+};
+export const addMonths = (iso: string, n: number) => {
+  const d = parseIso(`${iso.slice(0, 7)}-01`);
+  d.setMonth(d.getMonth() + n);
+  return isoDate(d);
+};
