@@ -1,6 +1,6 @@
 # Plan obilaska radnji (modul „Obilasci")
 
-Datum: 2026-11-09 · Status: **V1 implementiran** (vidi „Stanje“ na dnu), V2 i V3 nisu
+Datum: 2026-11-09 · Status: **V1 implementiran, pa prerađen u rute (2026-12, odeljak 11)**; V2 (lokacija) i redosled obilaska unutar dana nisu
 
 ## 1. Cilj i obim
 
@@ -119,3 +119,29 @@ Modul `visits` (nije u `DEFAULT_MODULES`), svi endpointi iza `require_module(Mod
 **V3 (samo ako pilot pokaže potrebu):** redosled obilaska unutar dana, eventualno spoljni servis za rute, metrika „posete" u ciljevima (`TARGET_METRICS`).
 
 **Čeka:** pilot klijent i komercijalista (još nisu izabrani).
+
+## 11. Prerada u rute (2026-12)
+
+Posle pregleda sa korisnikom sistem je pojednostavljen: umesto „učestalosti na N dana“, liste „Na redu“, predloga nedelje i izveštaja, administrator pravi **rute**.
+
+**Odluke korisnika**
+1. Učestalost = koliko puta mesečno se kupac obilazi: **1×** (svake 4 nedelje), **2×** (svake 2 nedelje), **4×** (svake nedelje, podrazumevano).
+2. Rute pravi **samo administrator** (komercijalista više ne pravi svoj plan).
+3. Posete istog kupca se ne preklapaju: **kupac je na najviše jednoj ruti** (jedinstveni indeks `route_stops (client_id, customer_id)`, 409 „Customer is already on a route: ime (komercijalista)“).
+4. Kanal (poziv) je uklonjen iz korisničkog interfejsa: ako radnja nije obiđena, po pravilu se zove.
+5. Poseta se ne premešta: komercijalista je **preskače uz belešku**.
+6. Kratak pregled: obiđeno X od Y (i preskočeno) po danu i po mesecu.
+
+**Model**
+- `route_stops`: `client_id`, `user_id`/`user_name` (komercijalista), `customer_id`/`customer_name`, `start_date` (dan prve posete; ne u prošlosti), `per_month` (1/2/4), `created_by`, `created_at`.
+- Dani rute se **računaju**, ne čuvaju: dan je na ruti ako je `dan >= start_date` i `(dan - start_date) % (7 × nedelja) == 0` (`ROUTE_WEEKS = {1: 4, 2: 2, 4: 1}`).
+- Dokument u `visits` nastaje tek kad se dan rute obeleži (obavljeno/preskočeno): nosi `route_stop_id` + `date` (jedinstveno, parcijalni indeks). Do tada `GET /visits/plan` vraća sintetički red sa id-jem `route:{stop_id}:{YYYY-MM-DD}`; `done`/`skip` sa tim id-jem prave dokument (`_materialize_route_visit`). Neaktivan kupac ispada iz plana.
+- `POST /visits` („obiđeno sada“) zatvara današnju posetu sa rute ako je kupac danas na ruti tog komercijaliste.
+
+**Endpointi:** `GET /visits/routes?user_id` (komercijalista vidi svoje), `POST /visits/routes` (`user_id`, `date`, `items: [{customer_id, per_month}]`), `PUT /visits/routes/{id}` (`per_month`, `date`), `DELETE /visits/routes/{id}`; `PUT /zones/{id}/customers` (`add`/`remove`). Brisanje zone više nije 409: kupci ostaju bez zone, rute se ne menjaju. Brisanje kupca ili korisnika briše i njihove stavke rute. Posete sa rute se ne premeštaju (`PUT /visits/{id}`) niti brišu (409).
+- Stari endpointi (`POST /visits/plan`, `/visits/plan/suggest`, `/visits/due`, `/visits/report`, `PUT /visits/{id}`) ostaju zbog starih verzija aplikacije, ali ih interfejs više ne koristi; polja kupca `visit_every_days`/`visit_channel` se ne prikazuju u formi.
+
+**Interfejs**
+- Portal `/visits`: kartice **Plan** (komercijalista → mesečni kalendar sa „obiđeno/planirano“ po danu, lista dana sa promenom učestalosti i „Ukloni iz rute“; **Kreiraj rutu**: komercijalista → dan prve posete → Počni → zona/pretraga → kupci sa učestalošću; kupac na nečijoj ruti je onemogućen) i **Zone** (Kreiraj zonu, kupci zone, Dodaj kupce, Izbaci iz zone, Preimenuj, Obriši zonu).
+- Aplikacija, kartica **Obilazak**: **Danas** (+ Zaostalo), **Nedelja** (ova i sledeća), **Mesec** (kalendar, dodir na dan). Bez kartice „Na redu“ i predloga nedelje. Samo JS (OTA), fingerprint nepromenjen.
+- Testovi: `backend/tests/test_visit_routes.py`. Uputstva: `admin.md` (odeljak Obilasci), `komercijalista.md` (Obilazak radnji); slike pravi `docs/uputstva/alati/capture_visits.js`.

@@ -26,7 +26,7 @@ Easy Order je aplikacija u kojoj kod kupca primate porudžbinu: izaberete kupca,
 <!-- /modul -->
 <!-- modul: visits -->
 >
-> Koje radnje danas obilazite ili zovete, piše na kartici **Obilazak** (odeljak 10).
+> Koje radnje danas obilazite, piše na kartici **Obilazak** (odeljak 10).
 <!-- /modul -->
 
 Na slikama su važni delovi uokvireni narandžastim okvirom, a broj u krugu odgovara broju u tekstu ispod slike.
@@ -363,13 +363,26 @@ Na dnu ekrana su poslednja tri meseca, da vidite kako ste prošli.
 <!-- modul: visits -->
 ## 10. Obilazak radnji
 
-Na kartici **Obilazak** vidite koje radnje treba da obiđete (ili pozovete) i beležite šta ste obavili.
+Na kartici **Obilazak** je vaša **ruta**: radnje koje obilazite i kog dana. Rutu pravi administrator; vi beležite šta ste obavili.
 
-- **Danas:** lista radnji planiranih za danas, grupisana po zoni, a iznad nje **Zaostalo** (planirano ranije, a nije obeleženo). Uz svaku radnju piše adresa, kad je poslednji put naručivala i način (obilazak ili poziv).
-- **Dugmad uz radnju:** **Pozovi** (otvara poziv), **Navigacija** (otvara mape sa adresom), **Nova porudžbina** (otvara katalog sa već izabranom radnjom, a kad potvrdite porudžbinu, poseta se sama obeleži kao obavljena), **Obiđeno** ili **Pozvano** (uz opcionu belešku) i **Preskoči** (razlog je obavezan).
-- **Nedelja:** sve posete ove nedelje po danima. Dugme **Predlog nedelje** složi radnje koje su na redu, grupisane po zoni i raspoređene po radnim danima. Predlog se **ne čuva** dok ga ne prihvatite.
-- **Na redu:** radnje kojima se bliži ili je prošao rok za obilazak (kasni X dana). Dugme **Dodaj u današnji plan** ubacuje radnju u današnju listu. Ako je radnja već u tuđem planu, to piše uz nju: kupci su zajednički, pa možete da je dodate i ipak.
-- Radnju koju niste planirali, a ste je obišli, nađite u listi **Na redu**, dodajte je u današnji plan i obeležite.
+![Obilazak - danas](slike/komercijalista/33-obilazak-danas.png)
+
+1. **Danas** – radnje za danas. Ispod liste je **Zaostalo**: posete iz prethodne dve nedelje koje niste obeležili.
+2. **Kratak pregled** – koliko ste danas obišli i preskočili.
+3. **Radnja** – adresa, zona, koliko puta mesečno se obilazi (npr. **2× mesečno**) i kad je poslednji put naručivala. Dugmad:
+   - **Pozovi** (otvara poziv) i **Navigacija** (otvara mape sa adresom),
+   - **Nova porudžbina** – otvara katalog sa već izabranom radnjom; kad potvrdite porudžbinu, poseta se sama obeleži kao obavljena,
+   - **Obiđeno** – uz opcionu belešku,
+   - **Preskoči** – kad ne stignete do radnje; **razlog je obavezan**. Preskočena poseta se ne premešta, sledeća je po ruti.
+
+![Obilazak - nedelja](slike/komercijalista/34-obilazak-nedelja.png)
+
+1. **Nedelja** – ruta za ovu i sledeću nedelju, po danima (uz dan piše broj radnji). Buduće posete se samo vide; obeležavaju se tog dana.
+
+![Obilazak - mesec](slike/komercijalista/35-obilazak-mesec.png)
+
+1. **Mesec** – kalendar; uz dan je broj obiđenih od planiranih. Dodirnite dan da ispod vidite njegove radnje, strelicama menjate mesec.
+2. **Pregled meseca** – koliko je obiđeno od planiranih i koliko preskočeno.
 
 ---
 <!-- /modul -->

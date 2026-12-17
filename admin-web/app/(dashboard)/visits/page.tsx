@@ -7,14 +7,16 @@ import { localizedDetail } from "@/lib/errors";
 import { useLanguage } from "@/lib/i18n";
 import { formatDate } from "@/lib/format";
 import {
-  DueRow, Suggestion, Visit, VisitReport, VisitSettings, Zone,
-  addDays, isoDate, mondayOf, weekdayName, WEEKDAYS,
+  MONTHS, PER_MONTH, RouteStop, Visit, WEEKDAYS, WEEKDAYS_SHORT, Zone,
+  addMonths, isoDate, monthGrid, parseIso, weekdayName,
 } from "@/lib/visits";
 
 type Rep = { id: string; name: string };
-type Tab = "plan" | "due" | "zones" | "report";
+type Customer = { id: string; name: string; zone_id?: string | null; active?: boolean; street?: string; city?: string };
+type Tab = "plan" | "zones";
 
-// The admin's side of the visit plan (module `visits`): the plan of each sales rep, what is due, zones, a report.
+// The admin's side of the visits module (PLAN_OBILASCI.md): the routes of each sales rep on a month calendar,
+// and the zones the customers are grouped in. Only the admin makes routes; reps see them in the app.
 export default function VisitsPage() {
   return (
     <ModuleGate module="visits">
@@ -22,8 +24,6 @@ export default function VisitsPage() {
     </ModuleGate>
   );
 }
-
-const fmt = (iso: string | null) => formatDate(iso, "-");
 
 function useApi() {
   const { t } = useLanguage();
@@ -38,13 +38,23 @@ function useApi() {
   );
 }
 
+const today = () => isoDate(new Date());
+const btn = "rounded-md px-3 py-1.5 text-sm font-semibold disabled:opacity-50";
+const primary = `${btn} bg-brand text-white hover:opacity-90`;
+const secondary = `${btn} border border-border text-onSurface hover:bg-surfaceTertiary`;
+
 function VisitsTabs() {
   const { t } = useLanguage();
+  const api = useApi();
   const [tab, setTab] = useState<Tab>("plan");
   const [reps, setReps] = useState<Rep[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
-  const api = useApi();
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const loadZones = useCallback(() => api("/api/zones").then(setZones).catch(() => setZones([])), [api]);
+  const loadCustomers = useCallback(
+    () => api("/api/customers").then((rows: Customer[]) => setCustomers(rows.filter((c) => c.active !== false))).catch(() => setCustomers([])),
+    [api],
+  );
 
   useEffect(() => {
     api("/api/users")
@@ -53,13 +63,12 @@ function VisitsTabs() {
       )
       .catch(() => setReps([]));
     loadZones();
-  }, [api, loadZones]);
+    loadCustomers();
+  }, [api, loadZones, loadCustomers]);
 
   const tabs: Array<[Tab, string]> = [
     ["plan", t("visitsTabPlan")],
-    ["due", t("visitsTabDue")],
     ["zones", t("visitsTabZones")],
-    ["report", t("visitsTabReport")],
   ];
   return (
     <div>
@@ -69,6 +78,7 @@ function VisitsTabs() {
           <button
             key={key}
             type="button"
+            data-testid={`visits-tab-${key}`}
             onClick={() => setTab(key)}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === key ? "border-brand text-brand" : "border-transparent text-muted hover:text-onSurface"}`}
           >
@@ -76,151 +86,73 @@ function VisitsTabs() {
           </button>
         ))}
       </div>
-      {tab === "plan" && <PlanTab reps={reps} />}
-      {tab === "due" && <DueTab reps={reps} zones={zones} />}
-      {tab === "zones" && <ZonesTab zones={zones} reload={loadZones} />}
-      {tab === "report" && <ReportTab />}
+      {tab === "plan" && <PlanTab reps={reps} zones={zones} customers={customers} />}
+      {tab === "zones" && <ZonesTab zones={zones} customers={customers} reload={() => Promise.all([loadZones(), loadCustomers()])} />}
     </div>
   );
 }
 
-const btn = "rounded-md px-3 py-1.5 text-sm font-semibold disabled:opacity-50";
+// ---------------------------------------------------------------- calendar
 
-// ---------------------------------------------------------------- plan
+type DayMark = { total: number; done: number };
 
-function PlanTab({ reps }: { reps: Rep[] }) {
-  const { t, lang } = useLanguage();
-  const api = useApi();
-  const [repId, setRepId] = useState("");
-  const [week, setWeek] = useState(mondayOf(isoDate(new Date())));
-  const [visits, setVisits] = useState<Visit[]>([]);
-  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!repId) return setVisits([]);
-    try {
-      setVisits(await api(`/api/visits/plan?from=${week}&to=${addDays(week, 6)}&user_id=${repId}`));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [api, repId, week]);
-  useEffect(() => {
-    setSuggestion(null);
-    load();
-  }, [load]);
-
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const suggest = () =>
-    run(async () => {
-      const from = week < isoDate(new Date()) ? isoDate(new Date()) : week;
-      setSuggestion(await api("/api/visits/plan/suggest", { method: "POST", body: JSON.stringify({ from, to: addDays(week, 6), user_id: repId }) }));
-    });
-  const accept = () =>
-    run(async () => {
-      if (!suggestion) return;
-      const items = suggestion.days.flatMap((d) => d.items.map((r) => ({ customer_id: r.customer_id, date: d.date })));
-      await api("/api/visits/plan", { method: "POST", body: JSON.stringify({ items, user_id: repId }) });
-      setSuggestion(null);
-      await load();
-    });
-  const move = (v: Visit, date: string) =>
-    run(async () => {
-      await api(`/api/visits/${v.id}`, { method: "PUT", body: JSON.stringify({ date }) });
-      await load();
-    });
-  const remove = (v: Visit) =>
-    run(async () => {
-      await api(`/api/visits/${v.id}`, { method: "DELETE" });
-      await load();
-    });
-
-  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
-  const statusText = { planned: t("visitStatusPlanned"), done: t("visitStatusDone"), skipped: t("visitStatusSkipped") } as const;
-  const statusColor = { planned: "text-onSurfaceSecondary", done: "text-brand", skipped: "text-warning" } as const;
-
+function MonthCalendar({
+  month, onMonth, selected, onSelect, marks, minDate,
+}: {
+  month: string;
+  onMonth: (m: string) => void;
+  selected: string | null;
+  onSelect: (d: string) => void;
+  marks?: Record<string, DayMark>;
+  minDate?: string;
+}) {
+  const { lang } = useLanguage();
+  const days = monthGrid(month);
+  const current = month.slice(0, 7);
+  const now = today();
   return (
-    <div>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-xs font-semibold text-muted">
-          {t("visitsRep")}
-          <select value={repId} onChange={(e) => setRepId(e.target.value)} className="mt-1 block rounded-md border border-border bg-surfaceSecondary px-3 py-2 text-sm text-onSurface">
-            <option value="">{t("visitsPickRep")}</option>
-            {reps.map((r) => (
-              <option key={r.id} value={r.id}>{r.name}</option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className={`${btn} border border-border`} onClick={() => setWeek(addDays(week, -7))}>{t("visitsPrevWeek")}</button>
-        <span className="pb-2 text-sm font-semibold text-onSurface">{fmt(week)} – {fmt(addDays(week, 6))}</span>
-        <button type="button" className={`${btn} border border-border`} onClick={() => setWeek(addDays(week, 7))}>{t("visitsNextWeek")}</button>
-        <button type="button" className={`${btn} border border-border`} onClick={() => setWeek(mondayOf(isoDate(new Date())))}>{t("visitsThisWeek")}</button>
-        <button type="button" disabled={busy || !repId} className={`${btn} bg-brand text-white`} onClick={suggest}>{t("visitsSuggest")}</button>
+    <div className="w-full max-w-md rounded-lg bg-surfaceSecondary p-4 shadow-sm" data-testid="visits-calendar">
+      <div className="mb-3 flex items-center justify-between">
+        <button type="button" className={secondary} onClick={() => onMonth(addMonths(month, -1))} aria-label="prev">←</button>
+        <p className="font-bold text-onSurface">
+          {MONTHS[lang][parseIso(`${current}-01`).getMonth()]} {current.slice(0, 4)}
+        </p>
+        <button type="button" className={secondary} onClick={() => onMonth(addMonths(month, 1))} aria-label="next">→</button>
       </div>
-      {error && <p className="mb-3 text-sm text-error">{error}</p>}
-
-      {suggestion && (
-        <div className="mb-5 rounded-lg border border-brand bg-surfaceSecondary p-4">
-          <p className="mb-2 text-sm text-muted">{t("visitsSuggestHint")}</p>
-          {suggestion.days.length === 0 && <p className="text-sm text-onSurface">{t("visitsNothingDue")}</p>}
-          {suggestion.days.map((d) => (
-            <div key={d.date} className="mb-2">
-              <p className="text-sm font-bold text-onSurface">{weekdayName(d.date, lang)}, {fmt(d.date)}</p>
-              <ul className="ml-5 list-disc text-sm text-onSurfaceSecondary">
-                {d.items.map((r) => (
-                  <li key={r.customer_id}>{r.name}{r.zone_name ? ` (${r.zone_name})` : ""}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          {suggestion.left_out > 0 && <p className="text-xs text-muted">{t("visitsLeftOut").replace("{n}", String(suggestion.left_out))}</p>}
-          {suggestion.claimed > 0 && <p className="text-xs text-muted">{t("visitsClaimed").replace("{n}", String(suggestion.claimed))}</p>}
-          <div className="mt-3 flex gap-2">
-            <button type="button" disabled={busy || suggestion.days.length === 0} className={`${btn} bg-brand text-white`} onClick={accept}>{t("visitsAccept")}</button>
-            <button type="button" className={`${btn} border border-border`} onClick={() => setSuggestion(null)}>{t("visitsDiscard")}</button>
-          </div>
-        </div>
-      )}
-
-      {repId && visits.length === 0 && !suggestion && <p className="text-muted">{t("visitsEmptyPlan")}</p>}
-      <div className="space-y-4">
+      <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-muted">
+        {WEEKDAYS_SHORT[lang].map((d) => (
+          <div key={d} className="py-1">{d}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
         {days.map((d) => {
-          const list = visits.filter((v) => v.date === d);
-          if (list.length === 0) return null;
+          const inMonth = d.slice(0, 7) === current;
+          const disabled = !!minDate && d < minDate;
+          const mark = marks?.[d];
+          const isSel = d === selected;
+          const allDone = mark && mark.total > 0 && mark.done === mark.total;
           return (
-            <div key={d} className="rounded-lg bg-surfaceSecondary p-4 shadow-sm">
-              <p className="mb-2 font-bold text-onSurface">{weekdayName(d, lang)}, {fmt(d)}</p>
-              <ul className="divide-y divide-border text-sm">
-                {list.map((v) => (
-                  <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                    <span className="font-semibold text-onSurface">{v.customer_name}</span>
-                    <span className="text-muted">{[v.street, v.city].filter(Boolean).join(", ")}</span>
-                    {v.zone_name && <span className="rounded bg-brandSecondary px-2 text-xs text-brand">{v.zone_name}</span>}
-                    <span className="text-xs text-muted">{v.channel === "call" ? t("visitChannelCall") : t("visitChannelVisit")}</span>
-                    <span className={`text-xs font-semibold ${statusColor[v.status]}`}>{statusText[v.status]}</span>
-                    {v.note && <span className="text-xs italic text-muted">„{v.note}“</span>}
-                    {v.status === "planned" && (
-                      <span className="ml-auto flex items-center gap-2">
-                        <input type="date" min={isoDate(new Date())} value={v.date} onChange={(e) => e.target.value && move(v, e.target.value)} className="rounded-md border border-border px-2 py-1 text-xs" />
-                        <button type="button" disabled={busy} onClick={() => remove(v)} className="text-xs font-semibold text-error hover:underline">{t("visitsRemove")}</button>
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <button
+              key={d}
+              type="button"
+              disabled={disabled}
+              data-testid={`cal-${d}`}
+              onClick={() => onSelect(d)}
+              className={`flex h-14 flex-col items-center justify-start rounded-md border pt-1 text-sm disabled:cursor-not-allowed disabled:opacity-30 ${
+                isSel ? "border-brand bg-brand text-white" : d === now ? "border-brand text-onSurface" : "border-transparent hover:bg-surfaceTertiary"
+              } ${inMonth ? "" : "opacity-40"}`}
+            >
+              <span className="font-semibold">{Number(d.slice(8))}</span>
+              {mark && mark.total > 0 && (
+                <span
+                  className={`mt-1 rounded-full px-1.5 text-[11px] font-bold ${
+                    isSel ? "bg-white/25 text-white" : allDone ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  {mark.done}/{mark.total}
+                </span>
+              )}
+            </button>
           );
         })}
       </div>
@@ -228,149 +160,361 @@ function PlanTab({ reps }: { reps: Rep[] }) {
   );
 }
 
-// ---------------------------------------------------------------- due
+// ---------------------------------------------------------------- plan
 
-function DueTab({ reps, zones }: { reps: Rep[]; zones: Zone[] }) {
-  const { t } = useLanguage();
+function PlanTab({ reps, zones, customers }: { reps: Rep[]; zones: Zone[]; customers: Customer[] }) {
+  const { t, lang } = useLanguage();
   const api = useApi();
-  const [horizon, setHorizon] = useState("7");
-  const [zoneId, setZoneId] = useState("");
-  const [rows, setRows] = useState<DueRow[]>([]);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [repId, setRepId] = useState("");
-  const [date, setDate] = useState(isoDate(new Date()));
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [month, setMonth] = useState(today());
+  const [day, setDay] = useState<string | null>(today());
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
+  const grid = useMemo(() => monthGrid(month), [month]);
   const load = useCallback(async () => {
-    const qs = new URLSearchParams({ horizon_days: horizon });
-    if (zoneId) qs.set("zone_id", zoneId);
+    if (!repId) return setVisits([]);
     try {
-      setRows(await api(`/api/visits/due?${qs.toString()}`));
+      setVisits(await api(`/api/visits/plan?from=${grid[0]}&to=${grid[grid.length - 1]}&user_id=${repId}`));
     } catch (e) {
-      setMessage({ ok: false, text: (e as Error).message });
+      setError((e as Error).message);
     }
-  }, [api, horizon, zoneId]);
+  }, [api, repId, grid]);
   useEffect(() => {
-    setPicked(new Set());
     load();
   }, [load]);
 
-  const toggle = (id: string) => {
-    const next = new Set(picked);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPicked(next);
-  };
-  const add = async () => {
-    setMessage(null);
+  const marks = useMemo(() => {
+    const out: Record<string, DayMark> = {};
+    for (const v of visits) {
+      const m = (out[v.date] ??= { total: 0, done: 0 });
+      m.total += 1;
+      if (v.status === "done") m.done += 1;
+    }
+    return out;
+  }, [visits]);
+  const inMonth = visits.filter((v) => v.date.slice(0, 7) === month.slice(0, 7));
+  const monthDone = inMonth.filter((v) => v.status === "done").length;
+  const monthSkipped = inMonth.filter((v) => v.status === "skipped").length;
+  const dayVisits = visits.filter((v) => v.date === day);
+  const dayDone = dayVisits.filter((v) => v.status === "done").length;
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    setNotice(null);
     try {
-      const out = await api("/api/visits/plan", {
-        method: "POST",
-        body: JSON.stringify({ items: [...picked].map((id) => ({ customer_id: id, date })), user_id: repId }),
-      });
-      setMessage({ ok: true, text: `${t("visitsAdded").replace("{n}", String(out.created.length))}${out.warnings.length ? ` ${t("visitsAddedWarn")}` : ""}` });
-      setPicked(new Set());
+      await fn();
       await load();
     } catch (e) {
-      setMessage({ ok: false, text: (e as Error).message });
+      setError((e as Error).message);
     }
   };
-  const dueText = (r: DueRow) =>
-    r.days_overdue > 0 ? t("visitsLate").replace("{n}", String(r.days_overdue)) : r.days_overdue === 0 ? t("visitsDueToday") : t("visitsDueIn").replace("{n}", String(-r.days_overdue));
+  const setFrequency = (v: Visit, perMonth: number) =>
+    run(() => api(`/api/visits/routes/${v.route_stop_id}`, { method: "PUT", body: JSON.stringify({ per_month: perMonth }) }));
+  const removeFromRoute = (v: Visit) => {
+    if (!window.confirm(t("visitsRemoveFromRouteConfirm").replace("{name}", v.customer_name))) return;
+    run(() => api(`/api/visits/routes/${v.route_stop_id}`, { method: "DELETE" }));
+  };
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, DueRow[]>();
-    rows.forEach((r) => map.set(r.zone_name ?? "", [...(map.get(r.zone_name ?? "") ?? []), r]));
-    return [...map.entries()].sort((a, b) => (a[0] === "" ? 1 : b[0] === "" ? -1 : a[0].localeCompare(b[0])));
-  }, [rows]);
+  const statusBadge = (v: Visit) => {
+    const cls = v.status === "done" ? "bg-green-100 text-green-800" : v.status === "skipped" ? "bg-red-100 text-red-800" : "bg-surfaceTertiary text-onSurface";
+    const label = v.status === "done" ? t("visitStatusDone") : v.status === "skipped" ? t("visitStatusSkipped") : t("visitStatusPlanned");
+    return <span className={`rounded px-2 py-0.5 text-xs font-bold ${cls}`}>{label}</span>;
+  };
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-xs font-semibold text-muted">
-          {t("visitsHorizon")}
-          <select value={horizon} onChange={(e) => setHorizon(e.target.value)} className="mt-1 block rounded-md border border-border bg-surfaceSecondary px-3 py-2 text-sm text-onSurface">
-            {[0, 7, 14, 30].map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        </label>
-        <label className="text-xs font-semibold text-muted">
-          {t("visitZone")}
-          <select value={zoneId} onChange={(e) => setZoneId(e.target.value)} className="mt-1 block rounded-md border border-border bg-surfaceSecondary px-3 py-2 text-sm text-onSurface">
-            <option value="">{t("visitsAllZones")}</option>
-            {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
-          </select>
-        </label>
-        {picked.size > 0 && (
-          <>
-            <label className="text-xs font-semibold text-muted">
-              {t("visitsRep")}
-              <select value={repId} onChange={(e) => setRepId(e.target.value)} className="mt-1 block rounded-md border border-border bg-surfaceSecondary px-3 py-2 text-sm text-onSurface">
-                <option value="">{t("visitsPickRep")}</option>
-                {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              {t("visitsPickDate")}
-              <input type="date" min={isoDate(new Date())} value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 block rounded-md border border-border px-3 py-2 text-sm text-onSurface" />
-            </label>
-            <button type="button" disabled={!repId || !date} onClick={add} className={`${btn} bg-brand text-white`}>{t("visitsAddToPlan")} ({picked.size})</button>
-          </>
-        )}
+        <div className="w-72">
+          <Field label={t("visitsRep")}>
+            <select className={fieldInput} value={repId} data-testid="visits-rep" onChange={(e) => setRepId(e.target.value)}>
+              <option value="">{t("visitsPickRep")}</option>
+              {reps.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <button type="button" className={`${primary} ml-auto flex items-center gap-2`} data-testid="visits-create-route" onClick={() => setCreating(true)}>
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-base leading-none text-brand">+</span>
+          {t("visitsCreateRoute")}
+        </button>
       </div>
-      {message && <p className={`mb-3 text-sm ${message.ok ? "text-brand" : "text-error"}`}>{message.text}</p>}
-      {rows.length === 0 && <p className="text-muted">{t("visitsNothingDue")}</p>}
-      <div className="space-y-4">
-        {grouped.map(([zone, list]) => (
-          <div key={zone} className="overflow-x-auto rounded-lg bg-surfaceSecondary shadow-sm">
-            <p className="border-b border-border px-4 py-2 text-sm font-bold text-onSurface">{zone || t("visitNoZone")}</p>
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs uppercase text-muted">
-                <tr>
-                  <th className="w-8 px-4 py-2" />
-                  <th className="px-2 py-2">{t("visitsColCustomer")}</th>
-                  <th className="px-2 py-2">{t("visitsColLastVisit")}</th>
-                  <th className="px-2 py-2">{t("visitsColLastOrder")}</th>
-                  <th className="px-2 py-2">{t("visitsColDue")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((r) => (
-                  <tr key={r.customer_id} className="border-t border-border">
-                    <td className="px-4 py-2"><input type="checkbox" checked={picked.has(r.customer_id)} onChange={() => toggle(r.customer_id)} /></td>
-                    <td className="px-2 py-2">
-                      <span className="font-semibold text-onSurface">{r.name}</span>
-                      <span className="ml-2 text-xs text-muted">{[r.street, r.city].filter(Boolean).join(", ")}</span>
-                      {r.planned.length > 0 && (
-                        <span className="ml-2 text-xs text-warning">{r.planned.map((p) => t("visitsInPlanOf").replace("{name}", p.user_name).replace("{date}", fmt(p.date))).join("; ")}</span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2 text-onSurfaceSecondary">{r.last_visit ? fmt(r.last_visit) : t("visitsNever")}</td>
-                    <td className="px-2 py-2 text-onSurfaceSecondary">{fmt(r.last_order)}</td>
-                    <td className={`px-2 py-2 font-semibold ${r.days_overdue > 0 ? "text-error" : "text-onSurface"}`}>{dueText(r)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {reps.length === 0 && <p className="text-sm text-muted">{t("visitsNoReps")}</p>}
+      {error && <p className="mb-3 text-sm text-error">{error}</p>}
+      {notice && <p className="mb-3 text-sm text-brand">{notice}</p>}
+
+      {repId && (
+        <>
+          <p className="mb-3 text-sm font-semibold text-onSurface" data-testid="visits-month-summary">
+            {t("visitsMonthSummary")
+              .replace("{done}", String(monthDone))
+              .replace("{total}", String(inMonth.length))
+              .replace("{skipped}", String(monthSkipped))}
+          </p>
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+            <MonthCalendar month={month} onMonth={setMonth} selected={day} onSelect={setDay} marks={marks} />
+            <div className="min-w-0 flex-1 rounded-lg bg-surfaceSecondary p-4 shadow-sm" data-testid="visits-day">
+              {!day ? (
+                <p className="text-sm text-muted">{t("visitsPickDay")}</p>
+              ) : (
+                <>
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="text-lg font-bold text-onSurface">
+                      {weekdayName(day, lang)}, {formatDate(day)}
+                    </h2>
+                    {dayVisits.length > 0 && (
+                      <p className="text-sm text-muted">
+                        {t("visitsDaySummary").replace("{done}", String(dayDone)).replace("{total}", String(dayVisits.length))}
+                      </p>
+                    )}
+                  </div>
+                  {dayVisits.length === 0 ? (
+                    <p className="text-sm text-muted">{t("visitsDayEmpty")}</p>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {dayVisits.map((v) => (
+                        <li key={v.id} className="flex flex-wrap items-center gap-3 py-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-onSurface">{v.customer_name}</p>
+                            <p className="text-xs text-muted">
+                              {[v.zone_name, [v.street, v.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || "-"}
+                            </p>
+                            {v.note && <p className="mt-1 text-xs text-onSurfaceSecondary">{t("visitsNote")}: {v.note}</p>}
+                          </div>
+                          {statusBadge(v)}
+                          {v.route_stop_id && (
+                            <>
+                              <select
+                                className="rounded-md border border-border bg-surfaceSecondary px-2 py-1 text-sm"
+                                value={v.per_month ?? 4}
+                                aria-label={t("visitsFrequency")}
+                                onChange={(e) => setFrequency(v, Number(e.target.value))}
+                              >
+                                {PER_MONTH.map((n) => (
+                                  <option key={n} value={n}>{t("visitsPerMonth").replace("{n}", String(n))}</option>
+                                ))}
+                              </select>
+                              <button type="button" className="text-sm font-semibold text-error hover:underline" onClick={() => removeFromRoute(v)}>
+                                {t("visitsRemoveFromRoute")}
+                              </button>
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        ))}
+        </>
+      )}
+
+      {creating && (
+        <RouteDialog
+          reps={reps}
+          zones={zones}
+          customers={customers}
+          initialRep={repId}
+          initialDay={day && day >= today() ? day : today()}
+          onClose={() => setCreating(false)}
+          onSaved={(rep, first, n) => {
+            setCreating(false);
+            setRepId(rep);
+            setMonth(first);
+            setDay(first);
+            setNotice(t("visitsRouteSaved").replace("{n}", String(n)));
+            if (rep === repId) load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function RouteDialog({
+  reps, zones, customers, initialRep, initialDay, onClose, onSaved,
+}: {
+  reps: Rep[];
+  zones: Zone[];
+  customers: Customer[];
+  initialRep: string;
+  initialDay: string;
+  onClose: () => void;
+  onSaved: (rep: string, firstDay: string, count: number) => void;
+}) {
+  const { t, lang } = useLanguage();
+  const api = useApi();
+  const [repId, setRepId] = useState(initialRep);
+  const [month, setMonth] = useState(initialDay);
+  const [day, setDay] = useState<string | null>(initialDay);
+  const [step, setStep] = useState<"day" | "customers">("day");
+  const [zoneId, setZoneId] = useState("");
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<Record<string, number>>({}); // customer id -> visits a month
+  const [stops, setStops] = useState<RouteStop[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api("/api/visits/routes").then(setStops).catch(() => setStops([]));
+  }, [api]);
+  const onRoute = useMemo(() => new Map(stops.map((s) => [s.customer_id, s])), [stops]);
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return customers
+      .filter((c) => (zoneId === "" ? true : zoneId === "none" ? !c.zone_id : c.zone_id === zoneId))
+      .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [customers, zoneId, search]);
+  const count = Object.keys(picked).length;
+  const repName = reps.find((r) => r.id === repId)?.name ?? "";
+
+  const save = async () => {
+    if (!day) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const items = Object.entries(picked).map(([customer_id, per_month]) => ({ customer_id, per_month }));
+      await api("/api/visits/routes", { method: "POST", body: JSON.stringify({ user_id: repId, date: day, items }) });
+      onSaved(repId, day, items.length);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-lg bg-surfaceSecondary p-6 shadow-xl" onClick={(e) => e.stopPropagation()} data-testid="route-dialog">
+        <h2 className="mb-4 text-lg font-extrabold text-onSurface">{t("visitsCreateRoute")}</h2>
+        {step === "day" ? (
+          <div className="space-y-4">
+            <p className="text-sm text-muted">{t("visitsRouteDayHint")}</p>
+            <Field label={t("visitsRep")}>
+              <select className={fieldInput} value={repId} data-testid="route-rep" onChange={(e) => setRepId(e.target.value)}>
+                <option value="">{t("visitsPickRep")}</option>
+                {reps.map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+            </Field>
+            <MonthCalendar month={month} onMonth={setMonth} selected={day} onSelect={setDay} minDate={today()} />
+            <div className="flex justify-end gap-2">
+              <button type="button" className={secondary} onClick={onClose}>{t("cancel")}</button>
+              <button type="button" className={primary} disabled={!repId || !day} data-testid="route-start" onClick={() => setStep("customers")}>
+                {t("visitsRouteStart")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="font-semibold text-onSurface">
+              {t("visitsRouteFor").replace("{rep}", repName).replace("{date}", formatDate(day)).replace("{weekday}", day ? weekdayName(day, lang) : "")}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t("visitsRouteZone")}>
+                <select className={fieldInput} value={zoneId} data-testid="route-zone" onChange={(e) => setZoneId(e.target.value)}>
+                  <option value="">{t("visitsAllZones")}</option>
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>{z.name}</option>
+                  ))}
+                  <option value="none">{t("visitNoZone")}</option>
+                </select>
+              </Field>
+              <Field label={t("visitsRouteSearch")}>
+                <input className={fieldInput} value={search} onChange={(e) => setSearch(e.target.value)} />
+              </Field>
+            </div>
+            <p className="text-xs text-muted">{t("visitsPerMonthHint")}</p>
+            <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-md border border-border">
+              {list.length === 0 && <li className="p-3 text-sm text-muted">{t("visitsNoCustomersHere")}</li>}
+              {list.map((c) => {
+                const taken = onRoute.get(c.id);
+                const checked = c.id in picked;
+                return (
+                  <li key={c.id} className={`flex items-center gap-3 px-3 py-2 ${taken ? "opacity-60" : ""}`}>
+                    <input
+                      type="checkbox"
+                      disabled={!!taken}
+                      checked={checked}
+                      data-testid={`route-pick-${c.id}`}
+                      onChange={(e) =>
+                        setPicked((p) => {
+                          const next = { ...p };
+                          if (e.target.checked) next[c.id] = 4;
+                          else delete next[c.id];
+                          return next;
+                        })
+                      }
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-onSurface">{c.name}</p>
+                      <p className="text-xs text-muted">
+                        {taken
+                          ? t("visitsOnRoute").replace("{name}", taken.user_name).replace("{weekday}", WEEKDAYS[lang][taken.weekday])
+                          : [c.street, c.city].filter(Boolean).join(", ")}
+                      </p>
+                    </div>
+                    {checked && (
+                      <select
+                        className="rounded-md border border-border bg-surfaceSecondary px-2 py-1 text-sm"
+                        value={picked[c.id]}
+                        aria-label={t("visitsFrequency")}
+                        onChange={(e) => setPicked((p) => ({ ...p, [c.id]: Number(e.target.value) }))}
+                      >
+                        {PER_MONTH.map((n) => (
+                          <option key={n} value={n}>{t("visitsPerMonth").replace("{n}", String(n))}</option>
+                        ))}
+                      </select>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {error && <p className="text-sm text-error">{error}</p>}
+            <div className="flex justify-between gap-2">
+              <button type="button" className={secondary} onClick={() => setStep("day")}>{t("visitsBack")}</button>
+              <div className="flex gap-2">
+                <button type="button" className={secondary} onClick={onClose}>{t("cancel")}</button>
+                <button type="button" className={primary} disabled={busy || count === 0} data-testid="route-save" onClick={save}>
+                  {t("visitsRouteSave").replace("{n}", String(count))}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------- zones + settings
+// ---------------------------------------------------------------- zones
 
-function ZonesTab({ zones, reload }: { zones: Zone[]; reload: () => Promise<unknown> | void }) {
-  const { t, lang } = useLanguage();
+function ZonesTab({ zones, customers, reload }: { zones: Zone[]; customers: Customer[]; reload: () => Promise<unknown> }) {
+  const { t } = useLanguage();
   const api = useApi();
-  const [name, setName] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [newName, setNewName] = useState<string | null>(null);
+  const [rename, setRename] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [settings, setSettings] = useState<VisitSettings | null>(null);
-  const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    api("/api/visits/settings").then(setSettings).catch(() => setSettings(null));
-  }, [api]);
+  const zone = zones.find((z) => z.id === selected) ?? null;
+  const zoneName = useMemo(() => new Map(zones.map((z) => [z.id, z.name])), [zones]);
+  const members = customers.filter((c) => c.zone_id === selected).sort((a, b) => a.name.localeCompare(b.name));
+  const candidates = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return customers
+      .filter((c) => c.zone_id !== selected && (!q || c.name.toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [customers, selected, search]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -381,144 +525,159 @@ function ZonesTab({ zones, reload }: { zones: Zone[]; reload: () => Promise<unkn
       setError((e as Error).message);
     }
   };
-  const saveSettings = async (next: VisitSettings) => {
-    setSettings(next);
-    setSaved(false);
-    try {
-      await api("/api/visits/settings", { method: "PUT", body: JSON.stringify(next) });
-      setSaved(true);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+  const create = () =>
+    run(async () => {
+      const z = await api("/api/zones", { method: "POST", body: JSON.stringify({ name: newName }) });
+      setNewName(null);
+      setSelected(z.id);
+      setAdding(true);
+    });
+  const saveName = () =>
+    run(async () => {
+      if (!zone) return;
+      await api(`/api/zones/${zone.id}`, { method: "PUT", body: JSON.stringify({ name: rename, active: zone.active }) });
+      setRename(null);
+    });
+  const remove = () => {
+    if (!zone || !window.confirm(t("visitsZoneDeleteConfirm").replace("{name}", zone.name))) return;
+    run(async () => {
+      await api(`/api/zones/${zone.id}`, { method: "DELETE" });
+      setSelected(null);
+    });
   };
+  const members_ = (body: { add?: string[]; remove?: string[] }) =>
+    run(() => api(`/api/zones/${selected}/customers`, { method: "PUT", body: JSON.stringify(body) }));
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <section className="rounded-lg bg-surfaceSecondary p-5 shadow-sm">
-        <h2 className="mb-3 font-bold text-onSurface">{t("visitsZonesTitle")}</h2>
-        <form
-          className="mb-3 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim()) run(async () => { await api("/api/zones", { method: "POST", body: JSON.stringify({ name }) }); setName(""); });
-          }}
-        >
-          <input maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("visitsZoneName")} className={`${fieldInput} flex-1`} />
-          <button type="submit" className={`${btn} bg-brand text-white`}>{t("visitsZoneAdd")}</button>
-        </form>
-        <ul className="divide-y divide-border text-sm">
-          {zones.map((z) => (
-            <li key={z.id} className="flex items-center gap-3 py-2">
-              <input
-                defaultValue={z.name}
-                maxLength={80}
-                onBlur={(e) => e.target.value.trim() && e.target.value !== z.name && run(() => api(`/api/zones/${z.id}`, { method: "PUT", body: JSON.stringify({ name: e.target.value }) }))}
-                className="flex-1 rounded-md border border-transparent px-2 py-1 font-semibold text-onSurface hover:border-border"
-              />
-              <span className="text-xs text-muted">{t("visitsZoneCustomers").replace("{n}", String(z.customer_count))}</span>
-              <button type="button" onClick={() => run(() => api(`/api/zones/${z.id}`, { method: "DELETE" }))} className="text-xs font-semibold text-error hover:underline">{t("delete")}</button>
-            </li>
-          ))}
-        </ul>
-        {error && <p className="mt-2 text-sm text-error">{error}</p>}
-      </section>
-
-      {settings && (
-        <section className="rounded-lg bg-surfaceSecondary p-5 shadow-sm">
-          <h2 className="mb-3 font-bold text-onSurface">{t("visitsSettings")}</h2>
-          <p className="mb-1 text-sm font-semibold text-onSurface">{t("visitsPlanDays")}</p>
-          <div className="mb-3 flex flex-wrap gap-3">
-            {WEEKDAYS[lang].map((label, i) => (
-              <label key={i} className="flex items-center gap-1 text-sm">
-                <input
-                  type="checkbox"
-                  checked={settings.plan_days.includes(i)}
-                  onChange={(e) => {
-                    const days = e.target.checked ? [...settings.plan_days, i] : settings.plan_days.filter((d) => d !== i);
-                    if (days.length) saveSettings({ ...settings, plan_days: days.sort() });
-                  }}
-                />
-                {label}
-              </label>
-            ))}
+    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="w-full space-y-2 lg:w-72" data-testid="zones-list">
+        <button type="button" className={`${primary} flex w-full items-center justify-center gap-2`} data-testid="zone-create" onClick={() => setNewName("")}>
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-base leading-none text-brand">+</span>
+          {t("visitsCreateZone")}
+        </button>
+        {newName !== null && (
+          <div className="space-y-2 rounded-lg bg-surfaceSecondary p-3 shadow-sm">
+            <Field label={t("visitsZoneName")}>
+              <input className={fieldInput} value={newName} autoFocus data-testid="zone-name" onChange={(e) => setNewName(e.target.value)} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={secondary} onClick={() => setNewName(null)}>{t("cancel")}</button>
+              <button type="button" className={primary} disabled={!newName.trim()} data-testid="zone-save" onClick={create}>{t("save")}</button>
+            </div>
           </div>
-          <Field label={t("visitsMaxPerDay")}>
-            <input type="number" min={1} max={60} value={settings.max_per_day} onChange={(e) => saveSettings({ ...settings, max_per_day: Math.max(1, Number(e.target.value) || 1) })} className={`${fieldInput} w-32`} />
-          </Field>
-          {saved && <p className="mt-2 text-sm text-brand">{t("sefSaved")}</p>}
-        </section>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- report
-
-function ReportTab() {
-  const { t } = useLanguage();
-  const api = useApi();
-  const [period, setPeriod] = useState<"week" | "month">("week");
-  const [report, setReport] = useState<VisitReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const today = isoDate(new Date());
-    const from = period === "week" ? mondayOf(today) : addDays(today, -30);
-    const to = period === "week" ? addDays(mondayOf(today), 6) : today;
-    api(`/api/visits/report?from=${from}&to=${to}`).then(setReport).catch((e) => setError(e.message));
-  }, [api, period]);
-
-  return (
-    <div>
-      <div className="mb-4 flex gap-2">
-        {(["week", "month"] as const).map((p) => (
-          <button key={p} type="button" onClick={() => setPeriod(p)} className={`${btn} border ${period === p ? "border-brand text-brand" : "border-border text-onSurface"}`}>
-            {p === "week" ? t("visitsReportWeek") : t("visitsReportMonth")}
+        )}
+        {zones.length === 0 && <p className="text-sm text-muted">{t("visitsNoZones")}</p>}
+        {zones.map((z) => (
+          <button
+            key={z.id}
+            type="button"
+            onClick={() => {
+              setSelected(z.id);
+              setAdding(false);
+              setRename(null);
+            }}
+            className={`flex w-full items-center justify-between rounded-lg px-4 py-3 text-left shadow-sm ${
+              z.id === selected ? "bg-brand text-white" : "bg-surfaceSecondary text-onSurface hover:bg-surfaceTertiary"
+            }`}
+          >
+            <span className="font-semibold">{z.name}</span>
+            <span className={`text-xs ${z.id === selected ? "text-white/80" : "text-muted"}`}>
+              {t("visitsZoneCustomers").replace("{n}", String(z.customer_count))}
+            </span>
           </button>
         ))}
       </div>
-      {error && <p className="text-sm text-error">{error}</p>}
-      {report && (
-        <>
-          <div className="overflow-x-auto rounded-lg bg-surfaceSecondary shadow-sm">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase text-muted">
-                <tr>
-                  <th className="px-4 py-3">{t("visitsRep")}</th>
-                  <th className="px-4 py-3 text-right">{t("visitsRepPlanned")}</th>
-                  <th className="px-4 py-3 text-right">{t("visitsRepDone")}</th>
-                  <th className="px-4 py-3 text-right">{t("visitsRepSkipped")}</th>
-                  <th className="px-4 py-3 text-right">{t("visitsRepOverdue")}</th>
-                  <th className="px-4 py-3 text-right">{t("visitsRepPct")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.reps.map((r) => (
-                  <tr key={r.user_id} className="border-b border-border last:border-0">
-                    <td className="px-4 py-3 font-semibold text-onSurface">{r.user_name}</td>
-                    <td className="px-4 py-3 text-right">{r.planned}</td>
-                    <td className="px-4 py-3 text-right">{r.done}</td>
-                    <td className="px-4 py-3 text-right">{r.skipped}</td>
-                    <td className={`px-4 py-3 text-right ${r.overdue_planned ? "font-bold text-error" : ""}`}>{r.overdue_planned}</td>
-                    <td className="px-4 py-3 text-right">{r.done_pct === null ? "-" : `${r.done_pct}%`}</td>
-                  </tr>
+
+      <div className="min-w-0 flex-1 rounded-lg bg-surfaceSecondary p-4 shadow-sm" data-testid="zone-detail">
+        {error && <p className="mb-3 text-sm text-error">{error}</p>}
+        {!zone ? (
+          <p className="text-sm text-muted">{t("visitsZonePick")}</p>
+        ) : (
+          <>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              {rename === null ? (
+                <h2 className="mr-auto text-lg font-bold text-onSurface">{zone.name}</h2>
+              ) : (
+                <div className="mr-auto flex gap-2">
+                  <input className={fieldInput} value={rename} onChange={(e) => setRename(e.target.value)} />
+                  <button type="button" className={primary} disabled={!rename.trim()} onClick={saveName}>{t("save")}</button>
+                </div>
+              )}
+              <button type="button" className={secondary} data-testid="zone-add-customers" onClick={() => { setAdding(!adding); setPicked(new Set()); setSearch(""); }}>
+                {t("visitsZoneAddCustomers")}
+              </button>
+              <button type="button" className={secondary} onClick={() => setRename(rename === null ? zone.name : null)}>{t("visitsZoneRename")}</button>
+              <button type="button" className={`${btn} border border-error text-error hover:bg-red-50`} data-testid="zone-delete" onClick={remove}>
+                {t("visitsZoneDelete")}
+              </button>
+            </div>
+
+            {adding && (
+              <div className="mb-5 space-y-2 rounded-md border border-border p-3" data-testid="zone-add-panel">
+                <Field label={t("visitsRouteSearch")}>
+                  <input className={fieldInput} value={search} onChange={(e) => setSearch(e.target.value)} />
+                </Field>
+                <ul className="max-h-64 divide-y divide-border overflow-y-auto">
+                  {candidates.length === 0 && <li className="py-2 text-sm text-muted">{t("visitsNoCustomersHere")}</li>}
+                  {candidates.map((c) => (
+                    <li key={c.id} className="flex items-center gap-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={picked.has(c.id)}
+                        data-testid={`zone-pick-${c.id}`}
+                        onChange={(e) =>
+                          setPicked((p) => {
+                            const next = new Set(p);
+                            if (e.target.checked) next.add(c.id);
+                            else next.delete(c.id);
+                            return next;
+                          })
+                        }
+                      />
+                      <span className="flex-1 text-sm text-onSurface">{c.name}</span>
+                      {c.zone_id && <span className="text-xs text-muted">{t("visitsInZone").replace("{name}", zoneName.get(c.zone_id) ?? "")}</span>}
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    className={primary}
+                    disabled={picked.size === 0}
+                    data-testid="zone-add-selected"
+                    onClick={() =>
+                      members_({ add: [...picked] }).then(() => {
+                        setPicked(new Set());
+                        setAdding(false);
+                      })
+                    }
+                  >
+                    {t("visitsZoneAddSelected").replace("{n}", String(picked.size))}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {members.length === 0 ? (
+              <p className="text-sm text-muted">{t("visitsZoneEmpty")}</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {members.map((c) => (
+                  <li key={c.id} className="flex items-center gap-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-onSurface">{c.name}</p>
+                      <p className="text-xs text-muted">{[c.street, c.city].filter(Boolean).join(", ") || "-"}</p>
+                    </div>
+                    <button type="button" className="text-sm font-semibold text-error hover:underline" onClick={() => members_({ remove: [c.id] })}>
+                      {t("visitsZoneRemoveCustomer")}
+                    </button>
+                  </li>
                 ))}
-                {report.reps.length === 0 && (
-                  <tr><td colSpan={6} className="px-4 py-6 text-center text-muted">{t("visitsNoReps")}</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-4 text-sm font-semibold text-onSurface">{t("visitsLateCustomers")}: {report.late_customers}</p>
-          {report.late_by_zone.length > 0 && (
-            <ul className="mt-1 text-sm text-onSurfaceSecondary">
-              {report.late_by_zone.map((z) => (
-                <li key={z.zone}>{z.zone || t("visitNoZone")}: {z.count}</li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

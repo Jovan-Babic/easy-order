@@ -150,6 +150,12 @@ async def lifespan(app: FastAPI):
     await db.zones.create_index([("client_id", 1), ("name", 1)], unique=True)
     await db.visits.create_index([("client_id", 1), ("user_id", 1), ("date", 1)])
     await db.visits.create_index([("client_id", 1), ("customer_id", 1), ("status", 1)])
+    # A customer is in at most one route (visits of one shop never overlap); one visit per route stop and day.
+    await db.route_stops.create_index([("client_id", 1), ("customer_id", 1)], unique=True)
+    await db.route_stops.create_index([("client_id", 1), ("user_id", 1)])
+    await db.visits.create_index(
+        [("route_stop_id", 1), ("date", 1)], unique=True, partialFilterExpression={"route_stop_id": {"$type": "string"}}
+    )
     await db.einvoices.create_index("request_id", unique=True)
     await db.inquiries.create_index([("status", 1), ("created_at", -1)])
     await db.einvoices.create_index([("client_id", 1), ("order_id", 1), ("created_at", -1)])
@@ -5329,6 +5335,7 @@ async def delete_user(user_id: str, current_user: User = Depends(require_manager
     if await db.orders.find_one({"$or": [{"created_by_user_id": user_id}, {"assigned_to_user_id": user_id}]}, {"_id": 1}):
         raise HTTPException(status_code=409, detail="User has orders - deactivate the account instead of deleting it")
     await db.users.delete_one({"id": user_id})
+    await db.route_stops.delete_many({"user_id": user_id})
     await _audit(current_user, "user.delete", "user", user_id, target.get("email"), target.get("client_id"))
     return {"ok": True}
 
@@ -5555,6 +5562,7 @@ async def delete_customer(customer_id: str, current_user: User = Depends(require
     if await db.orders.find_one({"customer_id": customer_id}, {"_id": 1}):
         raise HTTPException(status_code=409, detail="Customer has orders - deactivate the customer instead of deleting it")
     await db.customers.delete_one({"id": customer_id})
+    await db.route_stops.delete_many({"customer_id": customer_id})
     await _audit(current_user, "customer.delete", "customer", customer_id, existing.get("name"), existing.get("client_id"))
     return {"ok": True}
 
@@ -8738,11 +8746,32 @@ async def update_zone(zone_id: str, inp: ZoneInput, current_user: User = Depends
 @api_router.delete("/zones/{zone_id}")
 async def delete_zone(zone_id: str, current_user: User = Depends(_visits_manager)):
     zone = await get_scoped_or_404("zones", zone_id, current_user)
-    if await db.customers.find_one({"client_id": zone["client_id"], "zone_id": zone_id}, {"_id": 1}):
-        raise HTTPException(status_code=409, detail="Zone is used by customers - move them first")
+    # The customers stay, they are just in no zone any more (their routes are not touched).
+    await db.customers.update_many({"client_id": zone["client_id"], "zone_id": zone_id}, {"$set": {"zone_id": None}})
     await db.zones.delete_one({"id": zone_id})
     await _audit(current_user, "zone.delete", "zone", zone_id, zone.get("name"), zone["client_id"])
     return {"ok": True}
+
+
+class ZoneCustomersInput(BaseModel):
+    add: List[str] = Field(default_factory=list, max_length=1000)  # moved here from whatever zone they were in
+    remove: List[str] = Field(default_factory=list, max_length=1000)
+
+
+@api_router.put("/zones/{zone_id}/customers")
+async def zone_customers(zone_id: str, inp: ZoneCustomersInput, current_user: User = Depends(_visits_manager)):
+    """Put customers into the zone (a customer is in one zone at most, so it leaves its old one) or take them out."""
+    zone = await get_scoped_or_404("zones", zone_id, current_user)
+    cid = zone["client_id"]
+    if inp.add:
+        found = await db.customers.count_documents({"client_id": cid, "id": {"$in": inp.add}})
+        if found != len(set(inp.add)):
+            raise HTTPException(status_code=404, detail="Customer not found")
+        await db.customers.update_many({"client_id": cid, "id": {"$in": inp.add}}, {"$set": {"zone_id": zone_id}})
+    if inp.remove:
+        await db.customers.update_many({"client_id": cid, "zone_id": zone_id, "id": {"$in": inp.remove}}, {"$set": {"zone_id": None}})
+    count = await db.customers.count_documents({"client_id": cid, "zone_id": zone_id})
+    return {**zone, "customer_count": count}
 
 
 class VisitSettingsInput(BaseModel):
@@ -8777,6 +8806,204 @@ async def put_visit_settings(inp: VisitSettingsInput, current_user: User = Depen
         settings["max_per_day"] = inp.max_per_day
     await db.clients.update_one({"id": cid}, {"$set": {"visit_settings": settings}})
     return settings
+
+
+# ---- Routes (V3, the admin's plan): a route stop = rep + customer + first day + visits a month. The days are
+# computed, never stored: every 4 / 2 / 1 weeks from the first day for 1 / 2 / 4 visits a month. A visit document
+# is written only when the rep marks the day done or skipped (`route_stop_id` + `date`, unique).
+ROUTE_WEEKS = {1: 4, 2: 2, 4: 1}  # visits a month -> every N weeks
+
+
+class RouteItem(BaseModel):
+    customer_id: str
+    per_month: int = 4
+
+
+class RouteInput(BaseModel):
+    user_id: str
+    date: str  # the first visit; the route repeats on this weekday
+    items: List[RouteItem] = Field(min_length=1, max_length=200)
+    client_id: Optional[str] = None
+
+
+class RouteStopUpdate(BaseModel):
+    per_month: Optional[int] = None
+    date: Optional[str] = None  # a new first day (moves the stop to that weekday)
+
+
+def _route_per_month(value: int) -> int:
+    if value not in ROUTE_WEEKS:
+        raise HTTPException(status_code=422, detail="per_month: 1, 2 or 4")
+    return value
+
+
+def _route_hits(stop: dict, day: date) -> bool:
+    start = date.fromisoformat(stop["start_date"])
+    return day >= start and (day - start).days % (7 * ROUTE_WEEKS.get(stop.get("per_month") or 4, 1)) == 0
+
+
+def _route_days(stop: dict, start: date, end: date) -> List[date]:
+    first = date.fromisoformat(stop["start_date"])
+    step = 7 * ROUTE_WEEKS.get(stop.get("per_month") or 4, 1)
+    if first < start:
+        first += timedelta(days=-(-(start - first).days // step) * step)
+    days = []
+    while first <= end:
+        days.append(first)
+        first += timedelta(days=step)
+    return days
+
+
+async def _route_rep(client_id: str, user_id: str) -> dict:
+    rep = await db.users.find_one(
+        {"id": user_id, "client_id": client_id, "role": Role.OPERATOR.value, "active": {"$ne": False}}, {"_id": 0}
+    )
+    if not rep:
+        raise HTTPException(status_code=404, detail="Sales rep not found")
+    return rep
+
+
+async def _route_rows(client_id: str, stops: List[dict]) -> List[dict]:
+    ids = [s["customer_id"] for s in stops]
+    customers = {c["id"]: c async for c in db.customers.find({"client_id": client_id, "id": {"$in": ids}}, {"_id": 0})}
+    zones = {z["id"]: z["name"] async for z in db.zones.find({"client_id": client_id}, {"_id": 0, "id": 1, "name": 1})}
+    out = []
+    for s in stops:
+        c = customers.get(s["customer_id"]) or {}
+        out.append({
+            **s, "customer_name": c.get("name") or s.get("customer_name"), "zone_id": c.get("zone_id"),
+            "zone_name": zones.get(c.get("zone_id")), "weekday": date.fromisoformat(s["start_date"]).weekday(),
+            "customer_active": c.get("active", True) is not False,
+        })
+    return sorted(out, key=lambda r: (r["weekday"], (r["customer_name"] or "").lower()))
+
+
+@api_router.get("/visits/routes")
+async def list_routes(user_id: Optional[str] = None, client_id: Optional[str] = None, current_user: User = Depends(_visits_user)):
+    """Route stops: a sales rep their own, the admin a rep's (`user_id`) or everyone's (to see who has a customer)."""
+    cid = _visit_client_id(current_user, client_id)
+    stops = await db.route_stops.find(_visit_actor_scope(current_user, cid, user_id), {"_id": 0}).to_list(None)
+    return await _route_rows(cid, stops)
+
+
+@api_router.post("/visits/routes")
+async def create_route(inp: RouteInput, current_user: User = Depends(_visits_manager)):
+    """The admin puts customers on a sales rep's route from `date` on (that weekday, 1/2/4 times a month).
+    A customer already on a route (anyone's) is refused: visits of one shop never overlap."""
+    cid = _visit_client_id(current_user, inp.client_id)
+    rep = await _route_rep(cid, inp.user_id)
+    day = _visit_day(inp.date)
+    if day < _belgrade_today():
+        raise HTTPException(status_code=400, detail="A route cannot start in the past")
+    items: Dict[str, int] = {}
+    for item in inp.items:
+        items[item.customer_id] = _route_per_month(item.per_month)
+    customers = {
+        c["id"]: c async for c in db.customers.find({"client_id": cid, "id": {"$in": list(items)}, "active": {"$ne": False}}, {"_id": 0})
+    }
+    if len(customers) != len(items):
+        raise HTTPException(status_code=404, detail="Customer not found")
+    taken = await db.route_stops.find_one({"client_id": cid, "customer_id": {"$in": list(items)}}, {"_id": 0})
+    if taken:
+        raise HTTPException(
+            status_code=409, detail=f"Customer is already on a route: {customers[taken['customer_id']]['name']} ({taken.get('user_name') or '-'})"
+        )
+    docs = []
+    for customer_id, per_month in items.items():
+        stop_id = str(uuid.uuid4())
+        docs.append({
+            "id": stop_id, "client_id": cid, "user_id": rep["id"], "user_name": rep["name"], "customer_id": customer_id,
+            "customer_name": customers[customer_id]["name"], "start_date": day.isoformat(), "per_month": per_month,
+            "created_by": current_user.id, "created_at": now_iso(),
+        })
+    try:
+        await db.route_stops.insert_many([{**d, "_id": d["id"]} for d in docs])
+    except DuplicateKeyError:  # someone else put one of them on a route meanwhile
+        await db.route_stops.delete_many({"id": {"$in": [d["id"] for d in docs]}})
+        raise HTTPException(status_code=409, detail="Customer is already on a route")
+    await _audit(current_user, "route.create", "user", rep["id"], rep["name"], cid, data={"date": day.isoformat(), "customers": len(docs)})
+    return await _route_rows(cid, docs)
+
+
+@api_router.put("/visits/routes/{stop_id}")
+async def update_route_stop(stop_id: str, inp: RouteStopUpdate, current_user: User = Depends(_visits_manager)):
+    stop = await get_scoped_or_404("route_stops", stop_id, current_user)
+    changes: Dict[str, Any] = {}
+    if inp.per_month is not None:
+        changes["per_month"] = _route_per_month(inp.per_month)
+    if inp.date is not None:
+        day = _visit_day(inp.date)
+        if day < _belgrade_today():
+            raise HTTPException(status_code=400, detail="A route cannot start in the past")
+        changes["start_date"] = day.isoformat()
+    if changes:
+        await db.route_stops.update_one({"id": stop_id}, {"$set": changes})
+    return (await _route_rows(stop["client_id"], [{**stop, **changes}]))[0]
+
+
+@api_router.delete("/visits/routes/{stop_id}")
+async def delete_route_stop(stop_id: str, current_user: User = Depends(_visits_manager)):
+    """Takes the customer off the route. Visits already marked done or skipped stay in the history."""
+    stop = await get_scoped_or_404("route_stops", stop_id, current_user)
+    await db.route_stops.delete_one({"id": stop_id})
+    await _audit(current_user, "route.remove", "customer", stop["customer_id"], stop.get("customer_name"), stop["client_id"])
+    return {"ok": True}
+
+
+def _route_visit_id(stop_id: str, day: str) -> str:
+    return f"route:{stop_id}:{day}"
+
+
+async def _route_occurrences(client_id: str, scope: Dict[str, Any], start: date, end: date, docs: List[dict]) -> List[dict]:
+    """The route days of the period that have no visit document yet, shown as planned (id `route:<stop>:<day>`)."""
+    written = {(d.get("route_stop_id"), d["date"]) for d in docs if d.get("route_stop_id")}
+    stop_query = {k: v for k, v in scope.items() if k in ("client_id", "user_id")}
+    stops = await db.route_stops.find(stop_query, {"_id": 0}).to_list(None)
+    active = {
+        c["id"] async for c in db.customers.find(
+            {"client_id": client_id, "id": {"$in": [s["customer_id"] for s in stops]}, "active": {"$ne": False}}, {"_id": 0, "id": 1}
+        )
+    }
+    out = []
+    for s in stops:
+        if s["customer_id"] not in active:
+            continue
+        for day in _route_days(s, start, end):
+            if (s["id"], day.isoformat()) in written:
+                continue
+            out.append({
+                "id": _route_visit_id(s["id"], day.isoformat()), "client_id": client_id, "customer_id": s["customer_id"],
+                "customer_name": s.get("customer_name"), "user_id": s["user_id"], "user_name": s.get("user_name"),
+                "date": day.isoformat(), "status": "planned", "done_at": None, "note": None, "order_id": None,
+                "route_stop_id": s["id"], "created_at": s.get("created_at"),
+            })
+    return out
+
+
+async def _materialize_route_visit(visit_id: str, user: User) -> dict:
+    """A route day becomes a visit document the moment it is marked (done / skipped)."""
+    try:
+        _, stop_id, day = visit_id.split(":", 2)
+        day_d = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Not found")
+    stop = await get_scoped_or_404("route_stops", stop_id, user)
+    if (user.role == Role.OPERATOR and stop["user_id"] != user.id) or not _route_hits(stop, day_d):
+        raise HTTPException(status_code=404, detail="Not found")
+    existing = await db.visits.find_one({"route_stop_id": stop_id, "date": day}, {"_id": 0})
+    if existing:
+        return existing
+    doc = {
+        "id": str(uuid.uuid4()), "client_id": stop["client_id"], "customer_id": stop["customer_id"],
+        "customer_name": stop.get("customer_name"), "user_id": stop["user_id"], "user_name": stop.get("user_name"),
+        "date": day, "channel": "visit", "status": "planned", "done_at": None, "note": None, "order_id": None,
+        "route_stop_id": stop_id, "created_by": user.id, "created_at": now_iso(),
+    }
+    try:
+        await db.visits.insert_one({**doc, "_id": doc["id"]})
+    except DuplicateKeyError:  # marked from another device at the same moment
+        return await db.visits.find_one({"route_stop_id": stop_id, "date": day}, {"_id": 0})
+    return doc
 
 
 async def _due_rows(client_id: str, today: date, horizon_days: int = 7) -> List[dict]:
@@ -8843,6 +9070,10 @@ async def _visit_out_rows(client_id: str, docs: List[dict]) -> List[dict]:
     ids = list({d["customer_id"] for d in docs})
     customers = {c["id"]: c async for c in db.customers.find({"client_id": client_id, "id": {"$in": ids}}, {"_id": 0})}
     zones = {z["id"]: z["name"] async for z in db.zones.find({"client_id": client_id}, {"_id": 0, "id": 1, "name": 1})}
+    stop_ids = list({d["route_stop_id"] for d in docs if d.get("route_stop_id")})
+    per_month = {
+        s["id"]: s.get("per_month") async for s in db.route_stops.find({"id": {"$in": stop_ids}}, {"_id": 0, "id": 1, "per_month": 1})
+    } if stop_ids else {}
     last_order = {
         r["_id"]: r["last"] async for r in db.orders.aggregate([
             {"$match": {"client_id": client_id, "customer_id": {"$in": ids}, "status": {"$nin": ["canceled", "rejected"]}}},
@@ -8856,6 +9087,7 @@ async def _visit_out_rows(client_id: str, docs: List[dict]) -> List[dict]:
             **d, "street": c.get("street") or "", "city": c.get("city") or "", "address": c.get("address") or "",
             "phone": c.get("phone") or "", "zone_id": c.get("zone_id"), "zone_name": zones.get(c.get("zone_id")),
             "last_order": (last_order.get(d["customer_id"]) or "")[:10] or None,
+            "per_month": per_month.get(d.get("route_stop_id")),
         })
     return out
 
@@ -8879,8 +9111,11 @@ async def visits_plan(
     start, end = _visit_day(from_date, "from"), _visit_day(to_date, "to")
     if end < start or (end - start).days > 93:
         raise HTTPException(status_code=400, detail="Period must be 1-93 days")
-    query = {**_visit_actor_scope(current_user, cid, user_id), "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}
-    docs = await db.visits.find(query, {"_id": 0}).sort([("date", 1), ("created_at", 1)]).to_list(None)
+    scope = _visit_actor_scope(current_user, cid, user_id)
+    query = {**scope, "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}
+    docs = await db.visits.find(query, {"_id": 0}).to_list(None)
+    docs += await _route_occurrences(cid, scope, start, end, docs)
+    docs.sort(key=lambda d: (d["date"], (d.get("customer_name") or "").lower()))
     return await _visit_out_rows(cid, docs)
 
 
@@ -8990,6 +9225,8 @@ async def visits_suggest(inp: VisitSuggestInput, current_user: User = Depends(_v
 
 
 async def _visit_for_action(visit_id: str, user: User) -> dict:
+    if visit_id.startswith("route:"):
+        return await _materialize_route_visit(visit_id, user)
     visit = await get_scoped_or_404("visits", visit_id, user)
     if user.role == Role.OPERATOR and visit["user_id"] != user.id:
         raise HTTPException(status_code=404, detail="Not found")
@@ -9045,7 +9282,7 @@ async def visit_done(visit_id: str, inp: VisitDoneInput, current_user: User = De
 async def visit_skip(visit_id: str, inp: VisitSkipInput, current_user: User = Depends(_visits_user)):
     visit = await _visit_for_action(visit_id, current_user)
     update = {"status": "skipped", "done_at": now_iso(), "note": inp.note.strip()}
-    result = await db.visits.update_one({"id": visit_id, "status": "planned"}, {"$set": update})
+    result = await db.visits.update_one({"id": visit["id"], "status": "planned"}, {"$set": update})
     if result.modified_count == 0:
         raise HTTPException(status_code=409, detail="Visit is not planned any more")
     return (await _visit_out_rows(visit["client_id"], [{**visit, **update}]))[0]
@@ -9054,6 +9291,8 @@ async def visit_skip(visit_id: str, inp: VisitSkipInput, current_user: User = De
 @api_router.put("/visits/{visit_id}")
 async def visit_move(visit_id: str, inp: VisitMoveInput, current_user: User = Depends(_visits_user)):
     visit = await _visit_for_action(visit_id, current_user)
+    if visit.get("route_stop_id"):
+        raise HTTPException(status_code=409, detail="A route visit is not moved - skip it with a note")
     day = _visit_day(inp.date)
     if day < _belgrade_today():
         raise HTTPException(status_code=400, detail="A visit cannot be planned in the past")
@@ -9065,6 +9304,8 @@ async def visit_move(visit_id: str, inp: VisitMoveInput, current_user: User = De
 
 @api_router.delete("/visits/{visit_id}")
 async def visit_delete(visit_id: str, current_user: User = Depends(_visits_user)):
+    if visit_id.startswith("route:"):
+        raise HTTPException(status_code=409, detail="A route visit is not removed - skip it with a note")
     await _visit_for_action(visit_id, current_user)
     result = await db.visits.delete_one({"id": visit_id, "status": "planned"})
     if result.deleted_count == 0:
@@ -9088,6 +9329,11 @@ async def visit_now(inp: VisitNowInput, current_user: User = Depends(_visits_use
     )
     if planned:
         return (await _visit_out_rows(cid, [await _finish_visit(planned, inp.note, order_id)]))[0]
+    stop = await db.route_stops.find_one({"client_id": cid, "user_id": rep["id"], "customer_id": customer["id"]}, {"_id": 0})
+    if stop and _route_hits(stop, _belgrade_today()):  # today's route visit of this shop
+        route_visit = await _materialize_route_visit(_route_visit_id(stop["id"], today), current_user)
+        if route_visit["status"] == "planned":
+            return (await _visit_out_rows(cid, [await _finish_visit(route_visit, inp.note, order_id)]))[0]
     visit_id = str(uuid.uuid4())
     doc = {
         "id": visit_id, "client_id": cid, "customer_id": customer["id"], "customer_name": customer["name"],

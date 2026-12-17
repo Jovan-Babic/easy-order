@@ -14,12 +14,15 @@ const KNOWN: Record<string, TranslationKey> = {
   "Use change-password to change your own password": "errOwnPassword",
   "Product code may only contain letters, digits and - . / _ (max 32 characters)": "errSkuChars",
   "Reason expiry needs expiry tracking": "errFocusExpiryTracking",
+  "A route cannot start in the past": "errRoutePast",
+  "Customer is already on a route": "errOnRoute",
 };
 
 const PREFIXED: Array<[string, TranslationKey]> = [
   ["Product code already used by product: ", "errSkuUsed"],
   ["Barcode already used by product: ", "errBarcodeUsed"],
   ["Focus limit reached: ", "errFocusLimit"],
+  ["Customer is already on a route: ", "errOnRoute"],
 ];
 
 // FastAPI validation errors arrive as a list of { loc, msg }: show them as "field: message".
