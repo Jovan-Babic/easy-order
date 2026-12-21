@@ -96,6 +96,8 @@ Na stranici **Korisnici** otvarate naloge zaposlenima. Administrator firme može
 
 Posle kreiranja piše na koji je email poslata pozivnica. Ako slanje emaila ne uspe, na ekranu se prikaže privremena lozinka koju korisniku predate lično.
 
+> **Komercijalista koji već ima nalog.** Ako dodajete komercijalistu čiji email već koristi neka druga firma u Easy Order (radi za više dobavljača), sistem ne pravi novi nalog: komercijalista dobija email da je dodat za vašu firmu i prijavljuje se svojom lozinkom, a u aplikaciji bira za koju firmu radi. Podatke vaše firme vidi samo kad radi za vas. Ime koje ste upisali važi samo kod vas.
+
 > **Ograničenje broja naloga.** Paket određuje koliko naloga svake uloge firma može da ima. Kad je ograničenje dostignuto, novi nalog se ne pravi, a poruka kaže da je dostignut limit. Pregled je u odeljku 4.
 
 ### Izmena korisnika
@@ -107,6 +109,8 @@ Posle kreiranja piše na koji je email poslata pozivnica. Ako slanje emaila ne u
 3. **Uloga** – komercijalista<!-- modul: warehouse --> ili magacin<!-- /modul -->. Promena odjavljuje korisnika sa svih uređaja.
 4. **Status** – **Neaktivan** nalog ne može da se prijavi, a ostaje sačuvan sa istorijom porudžbina. Koristite ovo kad zaposleni ode.
 5. **Sačuvaj izmene**.
+
+Kod komercijaliste koji radi i za druge firme menjate samo **ime** (važi samo u vašoj firmi) i **status** (samo kod vas). Email, telefon, uloga i lozinka pripadaju njegovom nalogu: tada piše „Izmena ovih podataka za ovog komercijalistu trenutno nije moguća. Obratite se podršci.“ Brisanje ga uklanja samo iz vaše firme.
 
 > **Savet:** umesto brisanja, zaposlenom koji je otišao postavite status **Neaktivan**. Njegove porudžbine ostaju u istoriji i izveštajima.
 

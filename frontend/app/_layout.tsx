@@ -28,7 +28,7 @@ function RouteGuard({
   fontsReady: boolean;
   children: React.ReactNode;
 }) {
-  const { status, user } = useAuth();
+  const { status, user, clientChoiceNeeded } = useAuth();
   const { t } = useApp();
   const segments = useSegments();
   const router = useRouter();
@@ -58,10 +58,13 @@ function RouteGuard({
       // Temporary (invite / admin-set) password: the backend refuses every
       // other call until it's replaced.
       router.replace("/change-password");
-    } else if (status === "authenticated" && !mustChangePassword && (onPublicScreen || screen === "change-password")) {
+    } else if (status === "authenticated" && !mustChangePassword && clientChoiceNeeded && screen !== "choose-client") {
+      // A sales rep of several clients picks the one they work for before anything else opens.
+      router.replace("/choose-client");
+    } else if (status === "authenticated" && !mustChangePassword && !clientChoiceNeeded && (onPublicScreen || screen === "change-password" || screen === "choose-client")) {
       router.replace("/(tabs)");
     }
-  }, [status, mustChangePassword, segments, router]);
+  }, [status, mustChangePassword, clientChoiceNeeded, segments, router]);
 
   useEffect(() => {
     if (updateChecked.current || status === "loading" || Platform.OS !== "android") return;
@@ -169,6 +172,7 @@ export default function RootLayout() {
                 <Stack.Screen name="forgot-password" options={{ presentation: "card" }} />
                 <Stack.Screen name="reset-password" options={{ presentation: "card" }} />
                 <Stack.Screen name="change-password" options={{ presentation: "card", gestureEnabled: false }} />
+                <Stack.Screen name="choose-client" options={{ presentation: "card", gestureEnabled: false }} />
                 <Stack.Screen name="invoice" options={{ presentation: "card" }} />
                 <Stack.Screen name="guide" options={{ presentation: "card" }} />
               </Stack>

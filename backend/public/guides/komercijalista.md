@@ -67,6 +67,21 @@ Pritisnite **Promena lozinke** i aplikacija se otvara. Sledeći put se prijavlju
 
 > **Savet:** aplikacija pamti prijavu. Ne morate da se prijavljujete svaki put, samo posle odjave ili promene lozinke.
 
+### Ako radite za više firmi
+
+Isti nalog (isti email i lozinka) može da bude komercijalista za više firmi. Kad vas nova firma doda, stiže vam email „Dodati ste kao komercijalista za firmu …“; nova lozinka vam ne treba. Katalog, kupci, cene i porudžbine svake firme su potpuno odvojeni, zato posle prijave birate za koju firmu sada radite.
+
+![Izbor firme](slike/komercijalista/36-izbor-firme.png)
+
+1. **Firme** – dodirnite firmu za koju sada radite. Poslednja korišćena je prva i uokvirena; uz firmu piše i koliko obilazaka imate danas. Siva firma trenutno nije dostupna.
+2. **Zapamti do kraja dana** – ako ceo dan radite za istu firmu, štiklirajte i aplikacija vas do ponoći više ne pita. Bez toga pita pri svakom pokretanju, da ne biste greškom naručili za pogrešnu firmu.
+
+![Firma u katalogu](slike/komercijalista/37-firma-u-katalogu.png)
+
+1. **Firma** – na vrhu kataloga uvek piše za koju firmu radite. Dodirom se vraćate na izbor firme; započeta porudžbina se tada odbacuje (aplikacija prvo pita).
+
+I u potvrdi porudžbine piše **Firma: …**, kao poslednja provera pre slanja.
+
 ---
 
 ## 2. Glavni ekran – Porudžbina
@@ -366,6 +381,8 @@ Na dnu ekrana su poslednja tri meseca, da vidite kako ste prošli.
 Na kartici **Obilazak** je vaša **ruta**: radnje koje obilazite i kog dana. Rutu pravi administrator; vi beležite šta ste obavili.
 
 ![Obilazak - danas](slike/komercijalista/33-obilazak-danas.png)
+
+Ako radite za više firmi, ovde su obilasci **svih firmi zajedno**, a na svakoj radnji piše firma. **Obiđeno** i **Preskoči** rade bez menjanja firme; **Nova porudžbina** za radnju druge firme prvo prebaci aplikaciju na tu firmu (aplikacija pita pre toga).
 
 1. **Danas** – radnje za danas. Ispod liste je **Zaostalo**: posete iz prethodne dve nedelje koje niste obeležili.
 2. **Kratak pregled** – koliko ste danas obišli i preskočili.
