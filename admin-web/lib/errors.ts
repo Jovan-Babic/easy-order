@@ -3,6 +3,8 @@ import type { TranslationKey } from "@/lib/i18n";
 // Backend error details the user can act on, shown in the chosen language.
 const KNOWN: Record<string, TranslationKey> = {
   "Seat limit reached for this role": "errSeatLimit",
+  "This sales rep's details cannot be changed right now - contact support": "errSharedRepLocked",
+  "A sales rep of several clients stays a sales rep": "errSharedRepRole",
   "Subscription blocked": "errSubscriptionBlocked",
   "Unit cannot be changed: the product has stock or orders": "errUnitLocked",
   "Packaging is only for products counted in pieces": "errPackagingCount",

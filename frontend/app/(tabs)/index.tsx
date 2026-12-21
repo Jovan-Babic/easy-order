@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -21,7 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
 import { useAuth } from "@/src/context/AuthContext";
-import { api, ApiError, Customer, Order, Product, OrderLineInput } from "@/src/api";
+import { api, ApiError, Customer, isSharedRep, Order, Product, OrderLineInput } from "@/src/api";
 import { money } from "@/src/calc";
 import { isoToDisplay } from "@/src/utils/expiry";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
@@ -43,7 +44,8 @@ const FOCUS_REASON_KEY = {
 function OrderCatalogScreen() {
   const { t, showToast } = useApp();
   const units = useUnits();
-  const { logout } = useAuth();
+  const { logout, user, askClient } = useAuth();
+  const sharedRep = isSharedRep(user);
   const router = useRouter();
   const { edit, customer: customerParam, visit: visitParam } = useLocalSearchParams<{ edit?: string; customer?: string; visit?: string }>();
   const appliedCustomer = useRef<string | null>(null);
@@ -259,7 +261,27 @@ function OrderCatalogScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View style={styles.headerRow}>
-          <Text style={styles.appName}>Easy Order</Text>
+          {sharedRep ? (
+            // A rep of several clients always sees which one they work for; a tap goes back to the choice.
+            <Pressable
+              testID="switch-client-button"
+              style={styles.clientPill}
+              onPress={() => {
+                const started = !!selected || Object.values(drafts).some((v) => v && v !== "0");
+                if (!started) return askClient();
+                Alert.alert(t("switchClient"), t("switchClientDiscard"), [
+                  { text: t("cancel"), style: "cancel" },
+                  { text: t("continueLabel"), onPress: askClient },
+                ]);
+              }}
+            >
+              <Ionicons name="business" size={16} color={colors.onBrand} />
+              <Text style={styles.clientPillText} numberOfLines={1}>{user?.client_name}</Text>
+              <Ionicons name="swap-horizontal" size={16} color={colors.onBrand} />
+            </Pressable>
+          ) : (
+            <Text style={styles.appName}>Easy Order</Text>
+          )}
           <View style={styles.headerActions}>
             <GuideButton />
             <LangToggle />
@@ -719,6 +741,9 @@ function OrderCatalogScreen() {
             <Text style={styles.confirmModalText}>
               {selected ? t("confirmOrderQuestion").replace("{name}", selected.name) : ""}
             </Text>
+            {sharedRep && (
+              <Text style={styles.confirmModalClient} testID="confirm-client">{t("clientLabel")}: {user?.client_name}</Text>
+            )}
             <Text style={styles.confirmModalMeta}>{t("itemsInOrder").replace("{n}", String(orderedCount))}</Text>
             {confirmationItems.length > 0 && (
               <View style={styles.confirmItemsList}>
@@ -1161,6 +1186,12 @@ const styles = StyleSheet.create({
   focusRec: { flex: 1, fontSize: font.sm, color: colors.onSurface },
   focusApply: { fontSize: font.sm, fontWeight: "800", color: colors.brand },
   focusApplied: { fontSize: font.sm, fontWeight: "700", color: colors.success },
+  clientPill: {
+    flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.brand, borderRadius: radius.pill,
+    paddingHorizontal: spacing.md, paddingVertical: 6, flexShrink: 1, marginRight: spacing.sm,
+  },
+  clientPillText: { color: colors.onBrand, fontWeight: "800", fontSize: font.base, flexShrink: 1 },
+  confirmModalClient: { fontSize: font.base, fontWeight: "800", color: colors.brand, marginTop: spacing.sm },
   confirmFocusHint: { fontSize: font.sm, color: colors.warning, fontWeight: "700", marginTop: spacing.sm },
   stockLine: { fontSize: font.sm, color: colors.muted, marginTop: spacing.xs },
   footerWarn: { textAlign: "center", color: colors.warning, fontSize: font.sm, marginTop: spacing.sm },
@@ -1218,5 +1249,7 @@ const styles = StyleSheet.create({
 export default function OrderCatalog() {
   const { user } = useAuth();
   if (user?.role === "warehouse") return <Redirect href="/home" />;
-  return <OrderCatalogScreen />;
+  // Keyed by the client: switching the company of a shared sales rep starts the catalog over (no product, customer
+  // or started order of the previous company stays on screen).
+  return <OrderCatalogScreen key={user?.client_id ?? ""} />;
 }

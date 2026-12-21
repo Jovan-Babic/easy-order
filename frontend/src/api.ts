@@ -38,7 +38,14 @@ export type User = {
     to_pay?: number;
     credit?: number;
   } | null;
+  // Only for a sales rep who works for several clients: the selected client and all to choose from.
+  client_name?: string | null;
+  clients?: ClientChoice[] | null;
 };
+
+// A client a shared sales rep can work for (`available` = not deactivated / locked).
+export type ClientChoice = { id: string; name: string; available: boolean; visits_today: number };
+export const isSharedRep = (u: User | null | undefined) => (u?.clients?.length ?? 0) > 1;
 
 export type TokenResponse = {
   access_token: string;
@@ -149,6 +156,9 @@ export type Visit = {
   last_order: string | null;
   route_stop_id?: string | null;
   per_month?: number | null;
+  // Only in the combined list of a rep who works for several clients (/visits/my-plan).
+  client_id?: string;
+  client_name?: string;
 };
 export type DueRow = {
   customer_id: string;
@@ -378,6 +388,8 @@ export const api = {
   login: (email: string, password: string) =>
     req<TokenResponse>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: () => req<User>("/auth/me"),
+  switchClient: (clientId: string) =>
+    req<TokenResponse>("/auth/switch-client", { method: "POST", body: JSON.stringify({ client_id: clientId }) }),
   logout: () => req<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   requestPasswordReset: (email: string, channel: "web" | "mobile" = "mobile") =>
     req<{ ok: boolean; message: string }>("/auth/forgot-password", {
@@ -433,10 +445,13 @@ export const api = {
     req<VisitSuggestion>("/visits/plan/suggest", { method: "POST", body: JSON.stringify({ from, to }) }),
   visitsAdd: (items: Array<{ customer_id: string; date: string }>) =>
     req<{ created: Visit[]; warnings: unknown[] }>("/visits/plan", { method: "POST", body: JSON.stringify({ items }) }),
-  visitDone: (id: string, body: { note?: string; order_id?: string } = {}) =>
-    req<Visit>(`/visits/${id}/done`, { method: "POST", body: JSON.stringify(body) }),
-  visitSkip: (id: string, note: string) =>
-    req<Visit>(`/visits/${id}/skip`, { method: "POST", body: JSON.stringify({ note }) }),
+  // Every client of a shared sales rep at once (each row names its client).
+  visitsMyPlan: (from: string, to: string) => req<Visit[]>(`/visits/my-plan?from=${from}&to=${to}`),
+  // `clientId`: a visit of another of the rep's clients (the combined list) - sent as X-Client-Id.
+  visitDone: (id: string, body: { note?: string; order_id?: string } = {}, clientId?: string) =>
+    req<Visit>(`/visits/${encodeURIComponent(id)}/done`, { method: "POST", body: JSON.stringify(body), headers: clientId ? { "X-Client-Id": clientId } : undefined }),
+  visitSkip: (id: string, note: string, clientId?: string) =>
+    req<Visit>(`/visits/${encodeURIComponent(id)}/skip`, { method: "POST", body: JSON.stringify({ note }), headers: clientId ? { "X-Client-Id": clientId } : undefined }),
   visitNow: (customerId: string, note?: string) =>
     req<Visit>("/visits", { method: "POST", body: JSON.stringify({ customer_id: customerId, note }) }),
   getGuide: (role?: Guide["role"]) => req<Guide>(`/guide${role ? `?role=${role}` : ""}`),

@@ -18,6 +18,8 @@ type User = {
   role: Role;
   client_id: string | null;
   client_name?: string | null;
+  // superadmin list only: every company of a sales rep who works for several
+  clients?: { client_id: string; client_name: string; active: boolean; name?: string | null }[] | null;
   active: boolean;
   locked?: boolean;
 };
@@ -579,10 +581,17 @@ export default function UsersPage() {
               </p>
             ) : (
               <>
-                <p className="text-onSurface">
-                  {inviteNotice.reset ? <>{t("resetPasswordShow")} <strong>{inviteNotice.email}</strong>:</> : t("inviteNotSent")}
-                </p>
-                <p className="mt-2 font-mono text-base font-bold text-onSurface">{inviteNotice.temporaryPassword}</p>
+                {/* An existing sales rep added to this company keeps their password: nothing to hand over. */}
+                {!inviteNotice.reset && !inviteNotice.temporaryPassword ? (
+                  <p className="text-onSurface">{t("inviteNotSentNoPassword")}</p>
+                ) : (
+                  <>
+                    <p className="text-onSurface">
+                      {inviteNotice.reset ? <>{t("resetPasswordShow")} <strong>{inviteNotice.email}</strong>:</> : t("inviteNotSent")}
+                    </p>
+                    <p className="mt-2 font-mono text-base font-bold text-onSurface">{inviteNotice.temporaryPassword}</p>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -640,6 +649,18 @@ export default function UsersPage() {
                         </Link>
                       ) : (
                         "-"
+                      )}
+                      {u.clients && u.clients.length > 1 && (
+                        <p className="mt-1 text-xs text-muted">
+                          {t("userOtherClients")}:{" "}
+                          {u.clients.filter((c) => c.client_id !== u.client_id).map((c, i) => (
+                            <span key={c.client_id}>
+                              {i > 0 && ", "}
+                              <Link href={`/clients/${c.client_id}`} className="hover:underline">{c.client_name}</Link>
+                              {!c.active && ` (${t("inactive")})`}
+                            </span>
+                          ))}
+                        </p>
                       )}
                     </td>
                   )}

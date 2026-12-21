@@ -9,7 +9,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
-import { api, ApiError, Visit } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { api, ApiError, isSharedRep, Visit } from "@/src/api";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 
 type Mode = "today" | "week" | "month";
@@ -64,6 +65,9 @@ const detailOf = (e: unknown) => {
 // The sales rep's route (made by the admin on the portal): today, this and next week, and a month calendar.
 export default function VisitsScreen() {
   const { t, lang, showToast } = useApp();
+  const { user, switchClient } = useAuth();
+  // A rep of several clients sees every client's visits here at once (each card names its client).
+  const shared = isSharedRep(user);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const today = iso(new Date());
@@ -88,14 +92,14 @@ export default function VisitsScreen() {
       // the last two weeks (what was left behind), the next two weeks and the shown month
       const from = [addDays(today, -14), grid[0]].sort()[0];
       const to = [addDays(week, 13), grid[grid.length - 1]].sort()[1];
-      setPlan(await api.visitsPlan(from, to));
+      setPlan(await (shared ? api.visitsMyPlan(from, to) : api.visitsPlan(from, to)));
     } catch {
       setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [today, week, grid]);
+  }, [today, week, grid, shared]);
 
   useFocusEffect(
     useCallback(() => {
@@ -124,8 +128,9 @@ export default function VisitsScreen() {
     if (dialog.action === "skip" && !note.trim()) return;
     setBusy(true);
     try {
-      if (dialog.action === "done") await api.visitDone(dialog.visit.id, { note: note.trim() || undefined });
-      else await api.visitSkip(dialog.visit.id, note.trim());
+      const clientId = shared ? dialog.visit.client_id : undefined;
+      if (dialog.action === "done") await api.visitDone(dialog.visit.id, { note: note.trim() || undefined }, clientId);
+      else await api.visitSkip(dialog.visit.id, note.trim(), clientId);
       setDialog(null);
       setNote("");
       showToast(t("visitsSaved"));
@@ -142,6 +147,26 @@ export default function VisitsScreen() {
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`).catch(() => {});
   };
 
+  // A visit of another client: the app moves to that client first, so the catalog shows its products and prices.
+  const newOrder = (v: Visit) => {
+    const open = () => router.navigate({ pathname: "/", params: { customer: v.customer_id, visit: v.id } });
+    if (!shared || !v.client_id || v.client_id === user?.client_id) return open();
+    Alert.alert(t("switchClient"), `${t("switchClientTo").replace("{name}", v.client_name ?? "")}\n${t("switchClientDiscard")}`, [
+      { text: t("cancel"), style: "cancel" },
+      {
+        text: t("continueLabel"),
+        onPress: async () => {
+          try {
+            await switchClient(v.client_id!);
+            open();
+          } catch {
+            Alert.alert(t("chooseClientFailed"));
+          }
+        },
+      },
+    ]);
+  };
+
   const statusText = { planned: t("visitsStatusPlanned"), done: t("visitsStatusDone"), skipped: t("visitsStatusSkipped") } as const;
   const statusColor = { planned: colors.muted, done: colors.success, skipped: colors.warning } as const;
 
@@ -154,6 +179,7 @@ export default function VisitsScreen() {
       </View>
       <Text style={styles.sub}>{[v.street, v.city].filter(Boolean).join(", ") || v.address}</Text>
       <View style={styles.metaRow}>
+        {shared && v.client_name ? <Text style={[styles.chip, styles.clientChip]}>{v.client_name}</Text> : null}
         {v.zone_name && <Text style={styles.chip}>{v.zone_name}</Text>}
         {v.per_month ? <Text style={styles.chip}>{t("visitsPerMonth").replace("{n}", String(v.per_month))}</Text> : null}
         <Text style={styles.meta}>{v.last_order ? t("visitsLastOrder").replace("{d}", dmy(v.last_order)) : t("visitsNoOrderYet")}</Text>
@@ -166,7 +192,7 @@ export default function VisitsScreen() {
             <Action icon="call" label={t("visitsCall")} onPress={() => Linking.openURL(`tel:${v.phone}`).catch(() => {})} />
           ) : null}
           <Action icon="navigate" label={t("visitsNavigate")} onPress={() => openMaps(v)} />
-          <Action icon="cart" label={t("visitsOrder")} onPress={() => router.navigate({ pathname: "/", params: { customer: v.customer_id, visit: v.id } })} />
+          <Action icon="cart" label={t("visitsOrder")} onPress={() => newOrder(v)} />
           <Action icon="checkmark-circle" label={t("visitsDone")} primary onPress={() => { setNote(""); setDialog({ visit: v, action: "done" }); }} />
           <Action icon="close-circle-outline" label={t("visitsSkip")} onPress={() => { setNote(""); setDialog({ visit: v, action: "skip" }); }} />
         </View>
@@ -355,6 +381,7 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.xs, flexWrap: "wrap" },
   chip: { fontSize: font.sm, color: colors.brand, backgroundColor: colors.brandSecondary, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.pill, overflow: "hidden" },
   meta: { fontSize: font.sm, color: colors.muted },
+  clientChip: { color: colors.onBrand, backgroundColor: colors.brand, fontWeight: "700" },
   note: { fontSize: font.sm, color: colors.muted, fontStyle: "italic", marginTop: spacing.xs },
   warn: { fontSize: font.sm, color: colors.warning, marginTop: spacing.xs },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },

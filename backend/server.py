@@ -598,12 +598,17 @@ class User(BaseModel):
     # Set per request from the user's client (see get_authenticated_user); not stored.
     _modules: Optional[List[str]] = PrivateAttr(default=None)
     _subscription: Optional[dict] = PrivateAttr(default=None)
+    # A sales rep working for several clients (`users.memberships`): `client_id` and `name` above are the ones of the
+    # client selected for this request; this is the name on the account itself (what the rep sees as their own).
+    _account_name: Optional[str] = PrivateAttr(default=None)
 
 
 class UserRow(User):
     """Row of GET /users: the user plus the name of their client (superadmin list)."""
     client_name: Optional[str] = None
     locked: bool = False  # too many failed sign-ins: the account is locked until the window passes or someone unlocks it
+    # Superadmin list only: every client of a sales rep who works for several (client_id, client_name, active, name).
+    clients: Optional[List[Dict[str, Any]]] = None
 
 
 class UserOut(User):
@@ -616,6 +621,10 @@ class UserOut(User):
     announcements: List[Dict[str, Any]] = Field(default_factory=list)
     # Calendar billing banner (PLAN_NAPLATA_KALENDARSKA.md, N3); amounts only for the admin.
     billing: Optional[Dict[str, Any]] = None
+    # Only for a sales rep who works for several clients: the selected client's name and every client to choose from
+    # ([{id, name, available, visits_today}]); the app shows its "Izaberite firmu" screen when there is more than one.
+    client_name: Optional[str] = None
+    clients: Optional[List[Dict[str, Any]]] = None
 
 
 class InviteResult(BaseModel):
@@ -1174,13 +1183,14 @@ def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
 
 
-def create_access_token(user: dict) -> str:
+def create_access_token(user: dict, client_id: Optional[str] = None) -> str:
+    """`client_id` = the client a shared sales rep works for in this session (else the user's own)."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user["id"],
         "email": user["email"],
         "role": user["role"],
-        "client_id": user.get("client_id"),
+        "client_id": client_id or user.get("client_id"),
         # Token version: bumped on password change/reset and role change, which
         # invalidates every token issued before. Missing = 0 (older tokens).
         "tv": user.get("token_version", 0),
@@ -1327,6 +1337,34 @@ async def _send_invite_email(name: str, email: str, role: Role, temporary_passwo
         return True
     except Exception as exc:
         logger.exception("Failed to send invite email to %s: %s", email, exc)
+        return False
+
+
+async def _send_added_to_client_email(name: str, email: str, client_name: str) -> bool:
+    """An existing sales rep was added to one more client: no new password, they pick the client in the app."""
+    if not _smtp_is_configured():
+        logger.warning("SMTP not configured - 'added to client' email for %s not sent", email)
+        return False
+    lines = [
+        f"Zdravo {name},",
+        "",
+        f"Dodati ste kao komercijalista za firmu {client_name} u aplikaciji Easy Order.",
+        "Prijavljujete se istim emailom i lozinkom kao do sada. Posle prijave izaberite firmu za koju trenutno radite.",
+        "",
+    ]
+    apk_url = _mobile_app_download_url()
+    if apk_url:
+        lines += [f"Android aplikacija (APK): {apk_url}", ""]
+    lines += [
+        "---",
+        f"Hi {name}, you were added as a sales rep for {client_name} in Easy Order.",
+        "Sign in with your usual email and password, then choose the company you are working for.",
+    ]
+    try:
+        await asyncio.to_thread(_send_smtp_email_sync, email, f"Easy Order - {client_name}", "\n".join(lines))
+        return True
+    except Exception as exc:
+        logger.exception("Failed to send 'added to client' email to %s: %s", email, exc)
         return False
 
 
@@ -1508,6 +1546,112 @@ async def _migrate_user_emails_to_lowercase() -> None:
             await db.users.update_one({"_id": doc["_id"]}, {"$set": {"email": normalize_email(email)}})
 
 
+# ---- A sales rep working for several clients (PLAN_KOMERCIJALISTA_VISE_FIRMI.md) ----
+# One account (one email, one password) can be a sales rep of several clients. It always stays a sales rep. The users
+# doc then carries `memberships` = [{client_id, active, name, added_at, added_by}] (two or more, the first client
+# included); `client_id` stays the first one. Every request works for ONE of them: the one in the token (chosen in the
+# app), so all the code that scopes by `user.client_id` keeps every client's data apart. A user without `memberships`
+# is a plain one-client account, exactly as before.
+SHARED_REP_LOCKED = "This sales rep's details cannot be changed right now - contact support"
+
+
+def _memberships(raw: dict) -> List[dict]:
+    if raw.get("memberships"):
+        return list(raw["memberships"])
+    if raw.get("client_id"):
+        return [{"client_id": raw["client_id"], "active": raw.get("active", True), "name": None}]
+    return []
+
+
+def _is_shared(raw: dict) -> bool:
+    return len(raw.get("memberships") or []) > 1
+
+
+def _membership(raw: dict, client_id: Optional[str]) -> Optional[dict]:
+    return next((m for m in _memberships(raw) if m.get("client_id") == client_id), None) if client_id else None
+
+
+def _in_client(raw: dict, client_id: str) -> dict:
+    """The user as one of their clients sees them: that client, the name it gave them, active only if both the account
+    and the membership are."""
+    if not raw.get("memberships"):
+        return raw
+    m = _membership(raw, client_id) or {}
+    out = {k: v for k, v in raw.items() if k != "memberships"}
+    out["client_id"] = client_id
+    out["active"] = raw.get("active", True) and m.get("active", True)
+    if m.get("name"):
+        out["name"] = m["name"]
+    return out
+
+
+def _client_users_query(client_id: str, active_only: bool = False, **extra: Any) -> dict:
+    """Users of a client: plain accounts with that client_id plus shared sales reps with a membership in it.
+    `active_only` = active in THIS client (and the account itself not disabled)."""
+    member: Dict[str, Any] = {"client_id": client_id}
+    plain: Dict[str, Any] = {"memberships": {"$exists": False}, "client_id": client_id}
+    if active_only:
+        member["active"] = {"$ne": False}
+    query: Dict[str, Any] = {"$or": [plain, {"memberships": {"$elemMatch": member}}], **extra}
+    if active_only:
+        query["active"] = {"$ne": False}
+    return query
+
+
+async def _client_users(client_id: str, active_only: bool = False, **extra: Any) -> List[dict]:
+    """Users of a client as that client sees them (`_in_client`), sorted by that name."""
+    docs = await db.users.find(_client_users_query(client_id, active_only, **extra), {"_id": 0}).to_list(None)
+    rows = [_in_client(d, client_id) for d in docs]
+    if active_only:
+        rows = [r for r in rows if r.get("active", True)]
+    rows.sort(key=lambda r: (r.get("name") or "").lower())
+    return rows
+
+
+async def _client_user_or_none(user_id: str, client_id: str, **extra: Any) -> Optional[dict]:
+    raw = await db.users.find_one({"id": user_id, **_client_users_query(client_id, **extra)}, {"_id": 0})
+    return _in_client(raw, client_id) if raw else None
+
+
+async def _rep_client_choices(raw: dict) -> List[dict]:
+    """The clients a shared sales rep can work for: [{id, name, available, visits_today}], in the membership order.
+    `available` = the membership and the client are active and its subscription is not locked."""
+    out = []
+    today = _belgrade_today()
+    for m in _memberships(raw):
+        client = await db.clients.find_one({"id": m["client_id"]}, {"_id": 0, "id": 1, "name": 1, "active": 1})
+        if not client:
+            continue
+        gate = await _client_gate(client["id"])
+        available = bool(m.get("active", True) and gate["active"] and gate["subscription"]["status"] != "locked")
+        visits = 0
+        if available and Module.VISITS.value in gate["modules"]:
+            visits = len(await _plan_docs(client["id"], {"client_id": client["id"], "user_id": raw["id"]}, today, today))
+        out.append({"id": client["id"], "name": client.get("name", ""), "available": available, "visits_today": visits})
+    return out
+
+
+def _pick_client(raw: dict, choices: List[dict], wanted: Optional[str] = None) -> Optional[str]:
+    """The client a shared sales rep works for: the one asked for, else the last one used, else the first available."""
+    ok = [c["id"] for c in choices if c["available"]]
+    for cid in (wanted, raw.get("last_client_id")):
+        if cid and cid in ok:
+            return cid
+    return ok[0] if ok else None
+
+
+async def _set_memberships(raw: dict, memberships: List[dict]) -> dict:
+    """Stores the memberships; one left = back to a plain one-client account (its own active flag)."""
+    if len(memberships) <= 1:
+        only = memberships[0] if memberships else {"client_id": raw.get("client_id"), "active": raw.get("active", True)}
+        update = {"$set": {"client_id": only["client_id"], "active": bool(raw.get("active", True) and only.get("active", True))},
+                  "$unset": {"memberships": ""}}
+    else:
+        first = raw.get("client_id") if any(m["client_id"] == raw.get("client_id") for m in memberships) else memberships[0]["client_id"]
+        update = {"$set": {"memberships": memberships, "client_id": first}}
+    return await db.users.find_one_and_update({"id": raw["id"]}, update, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+
+
 async def client_is_active(client_id: Optional[str]) -> bool:
     """Superadmins have no client. For everyone else, a soft-deleted
     (active=False) or missing client locks out all of its users."""
@@ -1533,15 +1677,24 @@ async def _client_gate(client_id: Optional[str]) -> dict:
 security = HTTPBearer(auto_error=False)
 
 
-async def user_out(raw: dict) -> UserOut:
-    """User + the modules of their client (login / me responses)."""
-    gate = await _client_gate(raw.get("client_id"))
+async def user_out(raw: dict, client_id: Optional[str] = None) -> UserOut:
+    """User + the modules of their client (login / me responses). A shared sales rep: `client_id` = the selected
+    client; the response keeps the rep's own name and lists the clients to choose from."""
+    shared = _is_shared(raw)
+    view = _in_client(raw, client_id) if shared and client_id else raw
+    if shared:
+        view = {**view, "name": raw.get("name", "")}
+    gate = await _client_gate(view.get("client_id"))
     sub = gate["subscription"] if gate["subscription"]["status"] != "none" else None
-    billing = await _billing_notice(raw) if sub and sub.get("billing_cycle") else None
+    billing = await _billing_notice(view) if sub and sub.get("billing_cycle") else None
+    extra: Dict[str, Any] = {}
+    if shared:
+        choices = await _rep_client_choices(raw)
+        extra = {"clients": choices, "client_name": next((c["name"] for c in choices if c["id"] == view.get("client_id")), None)}
     return UserOut(
-        **{k: v for k, v in raw.items() if k not in ("modules", "subscription", "announcements", "billing")},
-        modules=gate["modules"], subscription=sub, announcements=await _announcements_for(raw.get("client_id")),
-        billing=billing,
+        **{k: v for k, v in view.items() if k not in ("modules", "subscription", "announcements", "billing", "memberships", "clients", "client_name")},
+        modules=gate["modules"], subscription=sub, announcements=await _announcements_for(view.get("client_id")),
+        billing=billing, **extra,
     )
 
 
@@ -1587,6 +1740,17 @@ async def get_authenticated_user(
     if payload.get("tv", 0) != raw.get("token_version", 0):
         # Password was changed/reset (or role changed) after this token was issued.
         raise HTTPException(status_code=401, detail="Session expired, please log in again")
+    account_name = raw.get("name")
+    if raw.get("memberships"):
+        # A shared sales rep works for the client in the token. The app may name another of their clients for one
+        # request (header X-Client-Id: the combined visit list marks a visit of another client as done).
+        cid = request.headers.get("x-client-id") or payload.get("client_id")
+        m = _membership(raw, cid)
+        if not m:
+            raise HTTPException(status_code=401, detail="Session expired, please log in again")
+        if not m.get("active", True):
+            raise HTTPException(status_code=401, detail="User not found or inactive")
+        raw = _in_client(raw, cid)
     # Checked on every request (not only at login) so deactivating a client
     # also cuts off tokens that were issued before the deactivation.
     gate = await _client_gate(raw.get("client_id"))
@@ -1604,6 +1768,7 @@ async def get_authenticated_user(
     user = User(**raw)
     user._modules = gate["modules"]
     user._subscription = gate["subscription"]
+    user._account_name = account_name
     return user
 
 
@@ -1714,15 +1879,50 @@ async def login(inp: LoginInput):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     await db.auth_attempts.delete_many({"key": key})
     # After the password check, so this can't be used to probe which emails exist.
-    gate = await _client_gate(raw.get("client_id"))
+    client_id = raw.get("client_id")
+    if _is_shared(raw):
+        # A sales rep of several clients starts on the last one used (or the first that works); the app then asks.
+        client_id = _pick_client(raw, await _rep_client_choices(raw))
+        if not client_id:
+            raise HTTPException(status_code=403, detail="Subscription expired")
+    gate = await _client_gate(client_id)
     if not gate["active"]:
         raise HTTPException(status_code=403, detail="Client account is disabled")
     if gate["subscription"]["status"] == "locked" and not _blocked_admin_may(raw, gate, None):
         raise HTTPException(status_code=403, detail="Subscription expired")
     stamp = now_iso()
     await db.users.update_one({"id": raw["id"]}, {"$set": {"last_login_at": stamp, "last_seen_at": stamp}})
-    token = create_access_token(raw)
-    return TokenResponse(access_token=token, user=await user_out(raw))
+    token = create_access_token(raw, client_id)
+    return TokenResponse(access_token=token, user=await user_out(raw, client_id))
+
+
+class SwitchClientInput(BaseModel):
+    client_id: str
+
+
+@api_router.post("/auth/switch-client", response_model=TokenResponse)
+async def switch_client(inp: SwitchClientInput, creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    """A sales rep of several clients picks the one they work for now: a new token for it. Checks only the token and
+    the account, not the client in the token (that one may be locked - the rep moves on to another)."""
+    if creds is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    raw = await db.users.find_one({"id": payload.get("sub")}, {"_id": 0})
+    if not raw or not raw.get("active", True) or payload.get("tv", 0) != raw.get("token_version", 0):
+        raise HTTPException(status_code=401, detail="Session expired, please log in again")
+    choice = next((c for c in await _rep_client_choices(raw) if c["id"] == inp.client_id), None)
+    if not choice:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not choice["available"]:
+        gate = await _client_gate(inp.client_id)
+        locked = gate["active"] and gate["subscription"]["status"] == "locked"
+        raise HTTPException(status_code=403, detail="Subscription expired" if locked else "Client account is disabled")
+    if _is_shared(raw):
+        await db.users.update_one({"id": raw["id"]}, {"$set": {"last_client_id": inp.client_id}})
+    return TokenResponse(access_token=create_access_token(raw, inp.client_id), user=await user_out(raw, inp.client_id))
 
 
 @api_router.post("/auth/forgot-password", response_model=ForgotPasswordResponse)
@@ -1737,7 +1937,9 @@ async def forgot_password(inp: ForgotPasswordInput):
     await _record_attempt(key)
     user = await find_user_by_email(inp.email)
 
-    if user and user.get("active", True) and await client_is_active(user.get("client_id")):
+    if user and user.get("active", True) and any(
+        [await client_is_active(m["client_id"]) for m in _memberships(user)] or [await client_is_active(None)]
+    ):
         raw_token = await _create_password_reset_token_record(user, inp.channel)
         reset_link = _build_reset_link(raw_token, inp.channel)
         try:
@@ -1813,7 +2015,8 @@ async def change_password(inp: ChangePasswordInput, current_user: User = Depends
     updated = await _set_password(current_user.id, inp.new_password)
     # The old token is now invalid (token_version bumped) - hand back a fresh
     # one so the user stays logged in on this device.
-    return TokenResponse(access_token=create_access_token(updated), user=await user_out(updated))
+    cid = current_user.client_id if _is_shared(updated) else None
+    return TokenResponse(access_token=create_access_token(updated, cid), user=await user_out(updated, cid))
 
 
 @api_router.get("/auth/me", response_model=UserOut)
@@ -1821,9 +2024,18 @@ async def me(current_user: User = Depends(get_authenticated_user)):
     modules = list(ALL_MODULES) if current_user.role == Role.SUPERADMIN else (current_user._modules or [])
     sub = current_user._subscription if (current_user._subscription or {}).get("status") not in (None, "none") else None
     billing = await _billing_notice(current_user.dict()) if sub and sub.get("billing_cycle") else None
+    extra: Dict[str, Any] = {}
+    if current_user.role == Role.OPERATOR:
+        raw = await db.users.find_one({"id": current_user.id}, {"_id": 0})
+        if raw and _is_shared(raw):
+            choices = await _rep_client_choices(raw)
+            extra = {"clients": choices, "client_name": next((c["name"] for c in choices if c["id"] == current_user.client_id), None)}
+    data = current_user.dict()
+    if current_user._account_name:
+        data["name"] = current_user._account_name  # the rep's own name, not the one a client gave them
     return UserOut(
-        **current_user.dict(), modules=modules, subscription=sub,
-        announcements=await _announcements_for(current_user.client_id), billing=billing,
+        **data, modules=modules, subscription=sub,
+        announcements=await _announcements_for(current_user.client_id), billing=billing, **extra,
     )
 
 
@@ -1954,17 +2166,14 @@ async def _raise_invoice_counter(client_id: str, next_seq: Optional[int]) -> Non
 @api_router.get("/clients", response_model=List[Client])
 async def list_clients(current_user: User = Depends(require_roles(Role.SUPERADMIN))):
     docs = await db.clients.find({}, {"_id": 0}).sort("name", 1).to_list(None)
-    users = {
-        row["_id"]: row
-        async for row in db.users.aggregate([
-            {"$match": {"client_id": {"$ne": None}}},
-            {"$group": {
-                "_id": "$client_id",
-                "n": {"$sum": {"$cond": [{"$ne": ["$active", False]}, 1, 0]}},
-                "seen": {"$max": "$last_seen_at"},
-            }},
-        ])
-    }
+    users: Dict[str, dict] = {}
+    async for u in db.users.find({"client_id": {"$ne": None}}, {"_id": 0}):
+        for m in _memberships(u):  # a shared sales rep counts for each of their clients
+            row = users.setdefault(m["client_id"], {"n": 0, "seen": None})
+            if _in_client(u, m["client_id"]).get("active", True):
+                row["n"] += 1
+            if u.get("last_seen_at") and (row["seen"] is None or u["last_seen_at"] > row["seen"]):
+                row["seen"] = u["last_seen_at"]
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
     orders = {
         row["_id"]: row
@@ -2267,10 +2476,10 @@ async def _check_seat_limit(client_id: Optional[str], role, exclude_user_id: Opt
     limit = _seat_figures(plan, sub)[role_v]["limit"]
     if limit is None:
         return
-    query: dict = {"client_id": client_id, "role": role_v, "active": {"$ne": False}}
+    query: dict = _client_users_query(client_id, active_only=True, role=role_v)
     if exclude_user_id:
         query["id"] = {"$ne": exclude_user_id}
-    if await db.users.count_documents(query) >= limit:
+    if len([u for u in await db.users.find(query, {"_id": 0}).to_list(None) if _in_client(u, client_id).get("active", True)]) >= limit:
         raise HTTPException(status_code=403, detail="Seat limit reached for this role")
 
 
@@ -2510,7 +2719,7 @@ async def _seats_out(client_id: str, include_prices: bool = True) -> SeatsOut:
     for role in SEAT_ROLES:
         if role == "warehouse" and Module.WAREHOUSE.value not in modules:
             continue
-        used = await db.users.count_documents({"client_id": client_id, "role": role, "active": {"$ne": False}})
+        used = len(await _client_users(client_id, active_only=True, role=role))
         f = figures[role]
         rows.append(SeatRow(role=role, used=used, included=f["included"], extra=f["extra"], limit=f["limit"], price=f["price"]))
         extra_amount += f["extra"] * (f["price"] or 0)
@@ -4442,7 +4651,7 @@ class ClientActivity(BaseModel):
 @api_router.get("/clients/{client_id}/activity", response_model=ClientActivity)
 async def client_activity(client_id: str, current_user: User = Depends(require_roles(Role.SUPERADMIN))):
     await _client_or_404(client_id)
-    users = await db.users.find({"client_id": client_id}, {"_id": 0}).sort("name", 1).to_list(None)
+    users = await _client_users(client_id)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
     orders_total = await db.orders.count_documents({"client_id": client_id})
     orders_30d = await db.orders.count_documents({"client_id": client_id, "created_at": {"$gte": cutoff}})
@@ -5182,16 +5391,22 @@ async def superadmin_overview(current_user: User = Depends(require_roles(Role.SU
 # ---------------- Users ----------------
 @api_router.get("/users", response_model=List[UserRow])
 async def list_users(client_id: Optional[str] = None, current_user: User = Depends(require_manager)):
-    if current_user.role == Role.SUPERADMIN:
-        query = {"client_id": client_id} if client_id else {}
+    if current_user.role == Role.SUPERADMIN and not client_id:
+        docs = await db.users.find({}, {"_id": 0}).sort("name", 1).to_list(None)
     else:
-        query = {"client_id": current_user.client_id}
-    docs = await db.users.find(query, {"_id": 0}).sort("name", 1).to_list(None)
+        # A client's own list: shared sales reps appear as that client sees them (its name for them, its active flag).
+        docs = await _client_users(client_id if current_user.role == Role.SUPERADMIN else current_user.client_id)
     names: Dict[str, str] = {}
     if current_user.role == Role.SUPERADMIN:
-        ids = list({d["client_id"] for d in docs if d.get("client_id")})
+        ids = list({m["client_id"] for d in docs for m in _memberships(d)})
         if ids:
             names = {c["id"]: c["name"] async for c in db.clients.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})}
+        for d in docs:
+            if d.get("memberships"):
+                d["clients"] = [
+                    {"client_id": m["client_id"], "client_name": names.get(m["client_id"], ""), "active": m.get("active", True), "name": m.get("name")}
+                    for m in d["memberships"]
+                ]
     # Locked = LOGIN_MAX_FAILURES failed sign-ins inside the lockout window (the same rule `login` applies).
     since = datetime.now(timezone.utc) - timedelta(minutes=LOGIN_LOCKOUT_MINUTES)
     counts: Dict[str, int] = {}
@@ -5209,7 +5424,7 @@ async def list_users(client_id: Optional[str] = None, current_user: User = Depen
 async def unlock_user(user_id: str, current_user: User = Depends(require_manager)):
     """Ends a sign-in lockout (too many wrong passwords) right away. An admin unlocks their own operators and
     warehouse users; the superadmin anyone."""
-    target = await get_scoped_or_404("users", user_id, current_user)
+    _, target = await _scoped_user(user_id, current_user)
     if current_user.role == Role.ADMIN and target.get("role") not in ADMIN_MANAGEABLE_ROLES:
         raise HTTPException(status_code=403, detail="Admins can only manage operators and warehouse users")
     await db.auth_attempts.delete_many({"key": _login_key(target["email"])})
@@ -5219,8 +5434,7 @@ async def unlock_user(user_id: str, current_user: User = Depends(require_manager
 
 @api_router.post("/users", response_model=UserInviteResponse)
 async def create_user(inp: UserInput, current_user: User = Depends(require_manager)):
-    if await find_user_by_email(inp.email):
-        raise HTTPException(status_code=400, detail="Email already in use")
+    existing = await find_user_by_email(inp.email)
 
     if current_user.role == Role.ADMIN:
         # Admins may only create operators/warehouse for their own client -
@@ -5238,6 +5452,8 @@ async def create_user(inp: UserInput, current_user: User = Depends(require_manag
                 raise HTTPException(status_code=400, detail="Valid client_id is required for this role")
             client_id = inp.client_id
 
+    if existing:
+        return await _add_rep_to_client(existing, inp, role, client_id, current_user)
     if role == Role.WAREHOUSE and not await client_has_module(client_id, Module.WAREHOUSE):
         raise HTTPException(status_code=403, detail=f"Module not enabled: {Module.WAREHOUSE.value}")
     await _check_seat_limit(client_id, role)
@@ -5247,9 +5463,63 @@ async def create_user(inp: UserInput, current_user: User = Depends(require_manag
     return UserInviteResponse(**obj.dict(), **invite.dict())
 
 
+async def _add_rep_to_client(existing: dict, inp: UserInput, role: Role, client_id: Optional[str], current_user: User) -> UserInviteResponse:
+    """The email already has an account: a sales rep is added to one more client (same email and password, they pick
+    the client in the app). Anything else stays "Email already in use". The answer looks like a normal invite, so the
+    admin does not learn that the person already works for another client."""
+    if (role != Role.OPERATOR or existing.get("role") != Role.OPERATOR.value or not client_id
+            or not existing.get("active", True) or _membership(existing, client_id)):
+        raise HTTPException(status_code=400, detail="Email already in use")
+    await _check_seat_limit(client_id, role)
+    entry = {"client_id": client_id, "active": True, "name": inp.name, "added_at": now_iso(), "added_by": current_user.id}
+    updated = await _set_memberships(existing, _memberships(existing) + [entry])
+    client = await db.clients.find_one({"id": client_id}, {"_id": 0, "name": 1}) or {}
+    sent = await _send_added_to_client_email(existing.get("name", ""), existing["email"], client.get("name", ""))
+    await _audit(current_user, "user.add_to_client", "user", existing["id"], existing["email"], client_id)
+    return UserInviteResponse(**_in_client(updated, client_id), invite_sent=sent, temporary_password=None)
+
+
+async def _scoped_user(user_id: str, current_user: User) -> Tuple[dict, dict]:
+    """(stored doc, the user as the caller's client sees them). 404 outside the caller's client."""
+    raw = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not raw:
+        raise HTTPException(status_code=404, detail="Not found")
+    if current_user.role == Role.SUPERADMIN:
+        return raw, raw
+    if not _membership(raw, current_user.client_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    return raw, _in_client(raw, current_user.client_id)
+
+
+async def _update_shared_rep(raw: dict, target: dict, inp: UserUpdateInput, current_user: User) -> User:
+    """An admin editing a sales rep who works for several clients: only the name this client gives them and whether
+    they are active HERE. Email, phone, role and password belong to the account (the superadmin edits them)."""
+    cid = current_user.client_id
+    if ((inp.role is not None and inp.role != target.get("role")) or inp.password
+            or (inp.phone is not None and inp.phone != (target.get("phone") or ""))):
+        raise HTTPException(status_code=403, detail=SHARED_REP_LOCKED)
+    memberships = _memberships(raw)
+    m = next(x for x in memberships if x["client_id"] == cid)
+    if inp.name is not None:
+        m["name"] = inp.name
+    becomes_active = inp.active is True and not m.get("active", True)
+    if becomes_active:
+        await _check_seat_limit(cid, Role.OPERATOR, exclude_user_id=raw["id"])
+    if inp.active is not None:
+        m["active"] = inp.active
+    updated = await _set_memberships(raw, memberships)
+    changes = {"active": inp.active} if inp.active is not None else None
+    await _audit(current_user, "user.update", "user", raw["id"], raw.get("email"), cid, changes)
+    return User(**_in_client(updated, cid)) if updated.get("memberships") else User(**updated)
+
+
 @api_router.put("/users/{user_id}", response_model=User)
 async def update_user(user_id: str, inp: UserUpdateInput, current_user: User = Depends(require_manager)):
-    target = await get_scoped_or_404("users", user_id, current_user)
+    raw, target = await _scoped_user(user_id, current_user)
+    if current_user.role == Role.ADMIN and _is_shared(raw):
+        return await _update_shared_rep(raw, target, inp, current_user)
+    if _is_shared(raw) and inp.role is not None and inp.role != Role.OPERATOR:
+        raise HTTPException(status_code=409, detail="A sales rep of several clients stays a sales rep")
     if current_user.role == Role.ADMIN:
         is_self = target["id"] == current_user.id
         if not is_self and target.get("role") not in ADMIN_MANAGEABLE_ROLES:
@@ -5309,11 +5579,14 @@ async def update_user(user_id: str, inp: UserUpdateInput, current_user: User = D
 async def reset_user_password(user_id: str, current_user: User = Depends(require_manager)):
     """Gives a user a new generated temporary password (emailed like an invite; shown to the caller only when the
     email could not be sent). The user must replace it at the next sign-in and every old session ends."""
-    target = await get_scoped_or_404("users", user_id, current_user)
+    raw, target = await _scoped_user(user_id, current_user)
     if user_id == current_user.id:
         raise HTTPException(status_code=403, detail="Use change-password to change your own password")
     if current_user.role == Role.ADMIN and target.get("role") not in ADMIN_MANAGEABLE_ROLES:
         raise HTTPException(status_code=403, detail="Admins can only manage operators and warehouse users")
+    if current_user.role == Role.ADMIN and _is_shared(raw):
+        raise HTTPException(status_code=403, detail=SHARED_REP_LOCKED)
+    target = raw  # the email goes out under the rep's own name
     temporary_password = generate_temporary_password()
     await db.users.update_one(
         {"id": user_id},
@@ -5327,11 +5600,20 @@ async def reset_user_password(user_id: str, current_user: User = Depends(require
 
 @api_router.delete("/users/{user_id}")
 async def delete_user(user_id: str, current_user: User = Depends(require_manager)):
-    target = await get_scoped_or_404("users", user_id, current_user)
+    raw, target = await _scoped_user(user_id, current_user)
     if user_id == current_user.id:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
     if current_user.role == Role.ADMIN and target.get("role") not in ADMIN_MANAGEABLE_ROLES:
         raise HTTPException(status_code=403, detail="Admins can only manage operators and warehouse users")
+    if current_user.role == Role.ADMIN and _is_shared(raw):
+        # Only this client's link goes: the account and the other clients' data stay.
+        cid = current_user.client_id
+        if await db.orders.find_one({"client_id": cid, "$or": [{"created_by_user_id": user_id}, {"assigned_to_user_id": user_id}]}, {"_id": 1}):
+            raise HTTPException(status_code=409, detail="User has orders - deactivate the account instead of deleting it")
+        await _set_memberships(raw, [m for m in _memberships(raw) if m["client_id"] != cid])
+        await db.route_stops.delete_many({"client_id": cid, "user_id": user_id})
+        await _audit(current_user, "user.delete", "user", user_id, target.get("email"), cid)
+        return {"ok": True}
     if await db.orders.find_one({"$or": [{"created_by_user_id": user_id}, {"assigned_to_user_id": user_id}]}, {"_id": 1}):
         raise HTTPException(status_code=409, detail="User has orders - deactivate the account instead of deleting it")
     await db.users.delete_one({"id": user_id})
@@ -6842,9 +7124,8 @@ async def change_order_status(
             # (they know what is in the box), not to the admin - otherwise the warehouse could not touch it.
             # If that worker is gone, nobody holds it and the first one to pack takes it.
             holder_id = order.get("assigned_to_user_id")
-            holder = await db.users.find_one(
-                {"id": holder_id, "client_id": order["client_id"], "active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1},
-            ) if holder_id else None
+            holder = await _client_user_or_none(holder_id, order["client_id"], active_only=True) if holder_id else None
+            holder = holder if holder and holder.get("active", True) else None
             update["assigned_to_user_id"] = holder["id"] if holder else None
             update["assigned_to_name"] = holder["name"] if holder else None
     elif target == OrderStatus.NEW.value:
@@ -8190,9 +8471,7 @@ async def _targets_of(client_id: str, user_ids: List[str], period_type: str, per
 
 
 async def _sales_reps(client_id: str) -> List[dict]:
-    return await db.users.find(
-        {"client_id": client_id, "role": Role.OPERATOR.value, "active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1}
-    ).sort("name", 1).to_list(None)
+    return [{"id": u["id"], "name": u["name"]} for u in await _client_users(client_id, active_only=True, role=Role.OPERATOR.value)]
 
 
 def _manager_client(user: User, client_id: Optional[str]) -> str:
@@ -8241,7 +8520,7 @@ async def set_targets(
 ):
     cid = _manager_client(current_user, inp.client_id)
     _period_range(inp.period_type, inp.period)
-    rep = await db.users.find_one({"id": inp.user_id, "client_id": cid, "role": Role.OPERATOR.value}, {"_id": 0, "id": 1})
+    rep = await _client_user_or_none(inp.user_id, cid, role=Role.OPERATOR.value)
     if not rep:
         raise HTTPException(status_code=404, detail="Not found")
     for metric, value in inp.values.items():
@@ -8855,10 +9134,8 @@ def _route_days(stop: dict, start: date, end: date) -> List[date]:
 
 
 async def _route_rep(client_id: str, user_id: str) -> dict:
-    rep = await db.users.find_one(
-        {"id": user_id, "client_id": client_id, "role": Role.OPERATOR.value, "active": {"$ne": False}}, {"_id": 0}
-    )
-    if not rep:
+    rep = await _client_user_or_none(user_id, client_id, active_only=True, role=Role.OPERATOR.value)
+    if not rep or not rep.get("active", True):
         raise HTTPException(status_code=404, detail="Sales rep not found")
     return rep
 
@@ -9112,11 +9389,43 @@ async def visits_plan(
     if end < start or (end - start).days > 93:
         raise HTTPException(status_code=400, detail="Period must be 1-93 days")
     scope = _visit_actor_scope(current_user, cid, user_id)
+    return await _visit_out_rows(cid, await _plan_docs(cid, scope, start, end))
+
+
+async def _plan_docs(cid: str, scope: Dict[str, Any], start: date, end: date) -> List[dict]:
+    """Saved visits plus the computed route days of a period, by date and shop name."""
     query = {**scope, "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}
     docs = await db.visits.find(query, {"_id": 0}).to_list(None)
     docs += await _route_occurrences(cid, scope, start, end, docs)
     docs.sort(key=lambda d: (d["date"], (d.get("customer_name") or "").lower()))
-    return await _visit_out_rows(cid, docs)
+    return docs
+
+
+@api_router.get("/visits/my-plan")
+async def visits_my_plan(
+    from_date: str = Query(alias="from"), to_date: str = Query(alias="to"), current_user: User = Depends(get_current_user),
+):
+    """A sales rep's visits across EVERY client they work for (with the visits module), each row with `client_id` and
+    `client_name`. For a rep of one client it is the same list as /visits/plan. Only their own visits: nothing else of
+    the other clients is in it."""
+    if current_user.role != Role.OPERATOR:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    start, end = _visit_day(from_date, "from"), _visit_day(to_date, "to")
+    if end < start or (end - start).days > 93:
+        raise HTTPException(status_code=400, detail="Period must be 1-93 days")
+    raw = await db.users.find_one({"id": current_user.id}, {"_id": 0}) or {}
+    out: List[dict] = []
+    for choice in await _rep_client_choices(raw) if _is_shared(raw) else [{"id": current_user.client_id, "available": True}]:
+        if not choice["available"]:
+            continue
+        client = await db.clients.find_one({"id": choice["id"]}, {"_id": 0, "name": 1}) or {}
+        if Module.VISITS.value not in (await _client_gate(choice["id"]))["modules"]:
+            continue
+        scope = {"client_id": choice["id"], "user_id": current_user.id}
+        rows = await _visit_out_rows(choice["id"], await _plan_docs(choice["id"], scope, start, end))
+        out += [{**r, "client_id": choice["id"], "client_name": client.get("name", "")} for r in rows]
+    out.sort(key=lambda r: (r["date"], (r.get("customer_name") or "").lower()))
+    return out
 
 
 class VisitPlanItem(BaseModel):
@@ -9138,7 +9447,7 @@ async def _visit_target_user(user: User, client_id: str, user_id: Optional[str])
         return {"id": user.id, "name": user.name}
     if not user_id:
         raise HTTPException(status_code=400, detail="user_id is required: whose plan is this")
-    rep = await db.users.find_one({"id": user_id, "client_id": client_id, "role": Role.OPERATOR.value}, {"_id": 0})
+    rep = await _client_user_or_none(user_id, client_id, role=Role.OPERATOR.value)
     if not rep:
         raise HTTPException(status_code=404, detail="Sales rep not found")
     return {"id": rep["id"], "name": rep["name"]}
@@ -9359,7 +9668,7 @@ async def visits_report(
     today = _belgrade_today()
     reps = {
         u["id"]: {"user_id": u["id"], "user_name": u["name"], "planned": 0, "done": 0, "skipped": 0, "overdue_planned": 0, "total": 0}
-        async for u in db.users.find({"client_id": cid, "role": Role.OPERATOR.value, "active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1})
+        for u in await _client_users(cid, active_only=True, role=Role.OPERATOR.value)
     }
     async for v in db.visits.find({"client_id": cid, "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}, {"_id": 0}):
         row = reps.setdefault(v["user_id"], {"user_id": v["user_id"], "user_name": v.get("user_name"), "planned": 0, "done": 0, "skipped": 0, "overdue_planned": 0, "total": 0})
