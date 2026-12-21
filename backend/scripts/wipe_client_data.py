@@ -20,7 +20,8 @@ Make a backup first (Atlas snapshot or `mongodump --uri "$MONGO_URL" --db "$DB_N
     cd backend
     python scripts/wipe_client_data.py --keep-client "backi dukat"           # what would go
     python scripts/wipe_client_data.py --keep-client "backi dukat" --apply   # delete
-    python scripts/wipe_client_data.py --apply                               # everything, no client stays
+    python scripts/wipe_client_data.py --all                                 # what would go: everything
+    python scripts/wipe_client_data.py --all --apply                         # only superadmins + settings stay
 
 Needs MONGO_URL, DB_NAME and the Cloudinary env vars (backend/.env is loaded).
 """
@@ -85,9 +86,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--keep-client", help="part of the name of the one client that stays (accents ignored)")
     parser.add_argument("--clear-audit", action="store_true", help="clear the whole audit log")
+    parser.add_argument("--all", action="store_true",
+                        help="no client stays; also clears the audit log, announcements, website inquiries and "
+                             "the proforma numbering (only superadmins, plans, units and settings remain)")
     parser.add_argument("--skip-cloudinary", action="store_true", help="leave the images alone")
     parser.add_argument("--apply", action="store_true", help="actually delete (default: dry run)")
     args = parser.parse_args()
+    if args.all:
+        if args.keep_client:
+            parser.error("--all keeps no client; leave out --keep-client")
+        args.clear_audit = True
 
     db_name = os.environ["DB_NAME"]
     db = MongoClient(os.environ["MONGO_URL"])[db_name]
@@ -137,6 +145,10 @@ def main() -> int:
     plan.append(("password_reset_tokens", {"user_id": {"$in": users_gone}}, "deleted users"))
     plan.append(("auth_attempts", {}, "all (expire anyway)"))
     plan.append(("counters", {"_id": {"$regex": "^invoice:"}}, "invoice numbering of every client"))
+    if args.all:
+        plan.append(("counters", {"_id": {"$regex": "^proforma:"}}, "proforma numbering"))
+        plan.append(("announcements", {}, "all"))
+        plan.append(("inquiries", {}, "all"))
 
     print("\nCollection                 docs  (scope)")
     for name, flt, label in plan:
