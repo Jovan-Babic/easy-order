@@ -36,7 +36,8 @@ import cloudinary
 import cloudinary.uploader
 
 import sef
-from calc import compute_order_totals, effective_qty, invoice_amounts as calc_invoice_amounts, line_net, line_vat
+import documents
+from calc import compute_order_totals, effective_qty, invoice_amounts as calc_invoice_amounts, line_net, line_vat, round2
 
 
 ROOT_DIR = Path(__file__).parent
@@ -157,6 +158,10 @@ async def lifespan(app: FastAPI):
         [("route_stop_id", 1), ("date", 1)], unique=True, partialFilterExpression={"route_stop_id": {"$type": "string"}}
     )
     await db.einvoices.create_index("request_id", unique=True)
+    # A number is used once per client for good (a stornoed invoice keeps its own); an order has one live invoice.
+    await db.invoices.create_index([("client_id", 1), ("number", 1)], unique=True)
+    await db.invoices.create_index("order_id", unique=True, partialFilterExpression={"status": "issued"}, name="one_live_invoice")
+    await db.invoices.create_index([("client_id", 1), ("issue_date", -1)])
     await db.inquiries.create_index([("status", 1), ("created_at", -1)])
     await db.einvoices.create_index([("client_id", 1), ("order_id", 1), ("created_at", -1)])
     await db.products.create_index("client_id")
@@ -225,6 +230,7 @@ async def lifespan(app: FastAPI):
     await _migrate_seat_prices()
     await _migrate_sef_keys()
     await _migrate_invoiced_at()
+    await _migrate_invoices()
     await db.password_reset_tokens.create_index("token_hash", unique=True)
     await db.password_reset_tokens.create_index("expires_at")
     await db.password_reset_tokens.create_index("user_id")
@@ -1037,6 +1043,10 @@ class Order(BaseModel):
     # The customer's payment terms (days) when the order was placed / last edited; the invoice's due date is
     # invoiced_at + this. None = the customer had none set.
     payment_terms_days: Optional[int] = None
+    invoice_id: Optional[str] = None  # the live (not stornoed) document in `invoices`
+    # Delivery note (otpremnica): its own number, given once on the first shipment, and who carries the goods where.
+    delivery_number: Optional[str] = None
+    delivery: Optional[Dict[str, Any]] = None  # address, from_address, carrier, vehicle, driver, note, date
     # Who placed it. None on orders created before this field existed.
     created_by_user_id: Optional[str] = None
     created_by_name: Optional[str] = None
@@ -6868,6 +6878,9 @@ async def _resolve_order_lines(client_id: str, inp: "OrderInput") -> tuple[dict,
             raise HTTPException(status_code=400, detail=f"Product {name} is on the order twice with different discounts")
         else:
             first.ordered_qty += line.ordered_qty
+    # A company outside the VAT system never charges VAT, whatever rate its products carry.
+    seller = await db.clients.find_one({"id": client_id}, {"_id": 0, "vat_payer": 1}) or {}
+    no_vat = seller.get("vat_payer") is False
     items: List[OrderItem] = []
     for line in merged.values():
         product = products.get(line.product_id)
@@ -6889,7 +6902,7 @@ async def _resolve_order_lines(client_id: str, inp: "OrderInput") -> tuple[dict,
             image=product.get("image", ""),
             manufacturer=product.get("manufacturer", ""),
             price_no_vat=product.get("price_no_vat", 0),
-            vat_rate=product.get("vat_rate", 20),
+            vat_rate=0 if no_vat else product.get("vat_rate", 20),
             pieces_per_package=product.get("pieces_per_package", 0),
             boxes_per_transport=product.get("boxes_per_transport", 0),
             unit=product.get("unit") or "kom",
@@ -6941,6 +6954,7 @@ async def update_order(order_id: str, inp: OrderInput, current_user: User = Depe
     current catalog, like on creation."""
     order = await _get_order_for_processing(order_id, current_user)
     await _require_no_active_einvoice(order_id)
+    await _require_no_live_invoice(order_id)
     if _status_value(order) != OrderStatus.NEW.value:
         raise HTTPException(status_code=409, detail="Only new orders can be edited")
     customer, items = await _resolve_order_lines(order["client_id"], inp)
@@ -6966,6 +6980,8 @@ async def delete_order(order_id: str, current_user: User = Depends(require_manag
     await _require_no_active_einvoice(order_id)
     if _status_value(order) != OrderStatus.NEW.value:
         raise HTTPException(status_code=409, detail="Only new orders can be deleted - cancel the order instead")
+    if await db.invoices.find_one({"order_id": order_id}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="Order has an invoice - it cannot be deleted")
     await db.orders.delete_one({"id": order_id})
     await _audit(current_user, "order.delete", "order", order_id, order.get("customer_name"), order.get("client_id"))
     return {"ok": True}
@@ -7040,6 +7056,14 @@ def _require_not_taken_by_other(order: dict, user: User) -> None:
         raise HTTPException(status_code=403, detail=f"Order is taken by {order.get('assigned_to_name') or 'another user'}")
 
 
+async def _invoice_number_used(client_id: str, number: str) -> bool:
+    """On an order or on an invoice, a stornoed one included."""
+    return bool(
+        await db.orders.find_one({"client_id": client_id, "invoice_number": number}, {"_id": 1})
+        or await db.invoices.find_one({"client_id": client_id, "number": number}, {"_id": 1})
+    )
+
+
 async def _assign_invoice_number(order: dict, manual_number: Optional[str]) -> Dict[str, Any]:
     """Invoice number for the first shipment (RBAC_PLAN.md section 5): from
     the per-client counter ("auto") or typed by the warehouse ("manual")."""
@@ -7048,7 +7072,7 @@ async def _assign_invoice_number(order: dict, manual_number: Optional[str]) -> D
         number = (manual_number or "").strip()
         if not number:
             raise HTTPException(status_code=400, detail="Invoice number is required")
-        if await db.orders.find_one({"client_id": order["client_id"], "invoice_number": number}, {"_id": 1}):
+        if await _invoice_number_used(order["client_id"], number):
             raise HTTPException(status_code=409, detail="Invoice number is already used")
         return {"invoice_number": number, "invoiced_at": now_iso()}
     prefix = client.get("invoice_prefix") or ""
@@ -7060,7 +7084,10 @@ async def _assign_invoice_number(order: dict, manual_number: Optional[str]) -> D
         upsert=True,
         return_document=ReturnDocument.AFTER,
     )
-    return {"invoice_seq": counter["seq"], "invoice_number": f"{prefix}/{counter['seq']:04d}", "invoiced_at": now_iso()}
+    number = f"{prefix}/{counter['seq']:04d}"
+    if await _invoice_number_used(order["client_id"], number):
+        return await _assign_invoice_number(order, manual_number)  # typed by hand earlier: take the next one
+    return {"invoice_seq": counter["seq"], "invoice_number": number, "invoiced_at": now_iso()}
 
 
 async def _release_invoice_seq(client_id: str, seq: Optional[int]) -> None:
@@ -7110,9 +7137,14 @@ async def change_order_status(
 
     update: Dict[str, Any] = {"status": target}
     claimed_seq = None
+    live_invoice = await _live_invoice(order_id)
+    if live_invoice and current != OrderStatus.SHIPPED.value:
+        # Invoiced without shipping (no warehouse module): storno the invoice first, then change the order.
+        raise HTTPException(status_code=409, detail="Order has an issued invoice")
+    if live_invoice:
+        # An admin takes a shipped order back: its invoice is stornoed (below) and the next shipment gets a new one.
+        update.update(_NO_INVOICE_FIELDS)
     if target == OrderStatus.SHIPPED.value and not order.get("invoice_number"):
-        # An order keeps the number from its first shipment, even if an admin
-        # later moves it back and ships it again.
         update.update(await _assign_invoice_number(order, inp.invoice_number))
         claimed_seq = update.get("invoice_seq")
     if target == OrderStatus.IN_PROGRESS.value:
@@ -7133,8 +7165,7 @@ async def change_order_status(
         update["assigned_to_name"] = None
     if target == OrderStatus.SHIPPED.value:
         update["shipped_at"] = now_iso()
-        if "invoiced_at" in update:
-            update["invoiced_at"] = update["shipped_at"]  # the first shipment is the invoice date
+        update["invoiced_at"] = update["shipped_at"]  # the invoice is issued with the shipment
 
     # Conditional update: if someone else changed the status meanwhile, 409.
     try:
@@ -7148,7 +7179,16 @@ async def change_order_status(
     if result.matched_count == 0:
         await _release_invoice_seq(order["client_id"], claimed_seq)
         raise HTTPException(status_code=409, detail="Order was changed in the meantime")
+    if live_invoice:
+        try:
+            await _storno_invoice(live_invoice, note or "", current_user)
+        except HTTPException:
+            pass  # stornoed in the same moment by someone else: that is what we wanted
     updated_doc = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    if target == OrderStatus.SHIPPED.value:
+        updated_doc = await _give_delivery_number(updated_doc)
+        invoice = await _store_invoice(updated_doc, current_user, "shipment")
+        updated_doc["invoice_id"] = invoice["id"]
     if override and (current, target) not in _WAREHOUSE_FLOW:
         await _audit(current_user, "order.status_override", "order", order_id, updated_doc.get("customer_name"), updated_doc.get("client_id"), {"from": current, "to": target, "note": note})
     if await client_has_module(updated_doc["client_id"], Module.STOCK):
@@ -9942,12 +9982,13 @@ async def _einvoice_context(order_id: str, user: User, dates: Optional[EinvoiceD
         problems.append("not_shipped")
     number = order.get("invoice_number")
     manual = client.get("invoice_numbering", "auto") == "manual"
-    if not number and direct:
+    shipped = _status_value(order) == OrderStatus.SHIPPED.value  # without a number only after its invoice was stornoed
+    if not number and (direct or shipped):
         if manual:
             number = (dates.invoice_number or "").strip() or None
             if not number:
                 problems.append("invoice_number")
-            elif await db.orders.find_one({"client_id": order["client_id"], "invoice_number": number}, {"_id": 1}):
+            elif await _invoice_number_used(order["client_id"], number):
                 problems.append("invoice_number_used")
         elif not client.get("invoice_prefix"):
             problems.append("invoice_prefix")
@@ -10045,6 +10086,7 @@ async def einvoice_send(order_id: str, inp: EinvoiceDates, current_user: User = 
         if existing["status"] == "sending" and not existing.get("sef_invoice_id"):
             # An earlier send got no answer: repeat the very same request.
             doc = await _sef_upload_and_store(existing, api)
+            await _invoice_follows_sef(doc, current_user)
             await _audit(current_user, "sef.send", "order", order_id, ctx["number"], ctx["order"]["client_id"], {"retry": True})
             return _einvoice_public(doc)
         raise HTTPException(status_code=409, detail="Invoice was already issued for this order")
@@ -10068,6 +10110,7 @@ async def einvoice_send(order_id: str, inp: EinvoiceDates, current_user: User = 
     except DuplicateKeyError:
         raise HTTPException(status_code=409, detail="Invoice is being issued")  # a parallel request took this requestId
     doc = await _sef_upload_and_store(doc, api)
+    await _invoice_follows_sef(doc, current_user)
     await _audit(current_user, "sef.send", "order", order_id, ctx["number"], ctx["order"]["client_id"],
                  {"status": doc["status"], "env": doc["env"]})
     return _einvoice_public(doc)
@@ -10093,6 +10136,8 @@ async def einvoice_status(order_id: str, refresh: bool = True, current_user: Use
                 "sef_comment": (data or {}).get("Comment"), "updated_at": now_iso(),
             }
             await db.einvoices.update_one({"id": doc["id"]}, {"$set": update})
+            if update["status"] in ("cancelled", "storno"):  # done on the SEF site itself
+                await _storno_like_sef(doc, update["sef_comment"] or "SEF", current_user)
             out["current"] = _einvoice_public({**doc, **update})
     return out
 
@@ -10123,6 +10168,7 @@ async def _einvoice_act(order_id: str, inp: EinvoiceActionInput, user: User, kin
     update = {"status": "cancelled" if kind == "cancel" else "storno", "updated_at": now_iso(),
               "cancel_comment" if kind == "cancel" else "storno_comment": inp.comment.strip()}
     await db.einvoices.update_one({"id": doc["id"]}, {"$set": update})
+    await _storno_like_sef(doc, inp.comment.strip(), user)
     await _audit(user, f"sef.{kind}", "order", order_id, doc.get("number"), order["client_id"], {"comment": inp.comment.strip()})
     return _einvoice_public({**doc, **update})
 
@@ -10135,6 +10181,467 @@ async def einvoice_cancel(order_id: str, inp: EinvoiceActionInput, current_user:
 @api_router.post("/orders/{order_id}/einvoice/storno")
 async def einvoice_storno(order_id: str, inp: EinvoiceActionInput, current_user: User = Depends(_sef_manager)):
     return await _einvoice_act(order_id, inp, current_user, "storno")
+
+
+# ---------------- Invoices, delivery notes and printed documents (.claude/DOCS/PLAN_FAKTURE.md) ----------------
+# `invoices` holds what was issued: a snapshot of seller, buyer, lines and amounts that later edits never touch. A
+# mistake is corrected by a storno (the number is never used again) and a new invoice. `orders.invoice_number` /
+# `invoiced_at` point to the live one.
+_NO_INVOICE_FIELDS = {"invoice_id": None, "invoice_number": None, "invoice_seq": None, "invoiced_at": None}
+
+
+async def _live_invoice(order_id: str) -> Optional[dict]:
+    return await db.invoices.find_one({"order_id": order_id, "status": "issued"}, {"_id": 0})
+
+
+async def _require_no_live_invoice(order_id: str) -> None:
+    if await _live_invoice(order_id):
+        raise HTTPException(status_code=409, detail="Order has an issued invoice")
+
+
+async def _order_parties(order: dict) -> tuple[dict, dict]:
+    client = await db.clients.find_one({"id": order["client_id"]}, {"_id": 0}) or {}
+    customer = await db.customers.find_one({"id": order.get("customer_id"), "client_id": order["client_id"]}, {"_id": 0})
+    return client, customer or {"name": order.get("customer_name")}
+
+
+def _is_direct(order: dict, client: dict) -> bool:
+    """A client without the warehouse module has no shipping step: a new order is invoiced (and delivered) directly."""
+    return _status_value(order) == OrderStatus.NEW.value and Module.WAREHOUSE.value not in effective_modules(client)
+
+
+def _without_vat(order: dict) -> dict:
+    return {**order, "items": [{**item, "vat_rate": 0} for item in order.get("items", [])]}
+
+
+def _invoice_doc(order: dict, client: dict, customer: dict, user: Optional[User], source: str, **given) -> dict:
+    """The invoice of an order as it is now. `given`: issue/delivery/due_date, note, vat_note when the user chose them."""
+    vat_payer = client.get("vat_payer")
+    if source == "migration":
+        vat_payer = None  # as it was charged then, whatever the company is now
+    elif vat_payer is False:
+        order = _without_vat(order)  # ordered while the company was still in the VAT system
+    issued_at = order.get("invoiced_at") or now_iso()
+    issue_date = given.get("issue_date") or local_date_of(issued_at).isoformat()
+    delivery_date = given.get("delivery_date") or (
+        local_date_of(order["shipped_at"]).isoformat() if order.get("shipped_at") and _status_value(order) == OrderStatus.SHIPPED.value else issue_date
+    )
+    due_date = given.get("due_date")
+    terms = order.get("payment_terms_days")
+    terms = customer.get("payment_terms_days") if terms is None else terms
+    if not due_date and terms is not None:
+        due_date = (date.fromisoformat(issue_date) + timedelta(days=int(terms))).isoformat()
+    amounts = calc_invoice_amounts(order)
+    seller, buyer = documents.party_snapshot(client), documents.party_snapshot(customer)
+    lines, vat_note = documents.document_lines(order), (given.get("vat_note") or "").strip()
+    return {
+        "id": str(uuid.uuid4()), "client_id": order["client_id"], "order_id": order["id"], "customer_id": order.get("customer_id"),
+        "number": order.get("invoice_number"), "seq": order.get("invoice_seq"), "status": "issued", "source": source,
+        "issued_at": issued_at, "issue_date": issue_date, "delivery_date": delivery_date, "due_date": due_date,
+        "delivery_number": order.get("delivery_number"), "seller": seller, "buyer": buyer, "buyer_name": buyer["name"],
+        "vat_payer": vat_payer, "vat_note": vat_note, "note": (given.get("note") or "").strip(), "lines": lines,
+        **{k: amounts[k] for k in ("categories", "subtotal", "vat", "grand")},
+        "missing": documents.missing_fields(seller, buyer, vat_payer, lines, vat_note),
+        "order_created_by_user_id": order.get("created_by_user_id"),
+        "created_by": user.id if user else None, "created_by_name": user.name if user else None, "created_at": now_iso(),
+        "storno_at": None, "storno_date": None, "storno_reason": None, "storno_by_name": None,
+    }
+
+
+async def _store_invoice(order: dict, user: Optional[User], source: str, **given) -> dict:
+    """Issues the invoice of an order that has its number. An invoice that is already live stays as it is."""
+    client, customer = await _order_parties(order)
+    doc = _invoice_doc(order, client, customer, user, source, **given)
+    try:
+        await db.invoices.insert_one({**doc, "_id": doc["id"]})
+    except DuplicateKeyError:
+        live = await _live_invoice(order["id"])
+        if not live:
+            raise HTTPException(status_code=409, detail="Invoice number is already used")
+        doc = live
+    await db.orders.update_one({"id": order["id"]}, {"$set": {"invoice_id": doc["id"]}})
+    return doc
+
+
+async def _storno_invoice(invoice: dict, reason: str, user: User) -> dict:
+    update = {"status": "storno", "storno_at": now_iso(), "storno_date": _belgrade_today().isoformat(),
+              "storno_reason": reason, "storno_by_name": user.name}
+    result = await db.invoices.update_one({"id": invoice["id"], "status": "issued"}, {"$set": update})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=409, detail="Invoice is already stornoed")
+    await _audit(user, "invoice.storno", "invoice", invoice["id"], invoice["number"], invoice["client_id"], {"reason": reason})
+    return {**invoice, **update}
+
+
+async def _invoice_follows_sef(einvoice: dict, user: User) -> None:
+    """Once SEF accepted an e-invoice, that is the original: the printed copy carries the same data and dates."""
+    if einvoice["status"] != "sent":
+        return
+    order = await db.orders.find_one({"id": einvoice["order_id"]}, {"_id": 0})
+    dates = {k: einvoice[k] for k in ("issue_date", "delivery_date", "due_date")}
+    live = await _live_invoice(order["id"])
+    if not live:
+        await _store_invoice(await _give_delivery_number(order), user, "sef", **dates)
+        return
+    client, customer = await _order_parties(order)
+    fresh = _invoice_doc(order, client, customer, user, live["source"], vat_note=live.get("vat_note"), note=live.get("note"), **dates)
+    keep = ("id", "number", "seq", "created_by", "created_by_name", "created_at")
+    await db.invoices.update_one({"id": live["id"]}, {"$set": {k: v for k, v in fresh.items() if k not in keep}})
+
+
+async def _storno_like_sef(einvoice: dict, reason: str, user: User) -> None:
+    """The e-invoice was cancelled or stornoed: the printed invoice of the same number goes with it."""
+    invoice = await _live_invoice(einvoice["order_id"])
+    if invoice and invoice["number"] == einvoice.get("number"):
+        await _storno_invoice(invoice, reason, user)
+        await db.orders.update_one({"id": einvoice["order_id"]}, {"$set": _NO_INVOICE_FIELDS})
+
+
+async def _give_delivery_number(order: dict) -> dict:
+    """The delivery note's own number (OTP-0001 per client), given once."""
+    if order.get("delivery_number"):
+        return order
+    counter = await db.counters.find_one_and_update(
+        {"_id": f"delivery:{order['client_id']}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER,
+    )
+    return await db.orders.find_one_and_update(
+        {"id": order["id"], "delivery_number": None}, {"$set": {"delivery_number": f"OTP-{counter['seq']:04d}"}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
+    ) or await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
+async def _migrate_invoices() -> None:
+    """One-off: orders numbered before the `invoices` collection existed get their invoice. A number left on an order
+    that was taken back after shipping becomes a stornoed invoice, so the next shipment draws a new one."""
+    if await db.system_runs.find_one({"_id": "migrate_invoices"}):
+        return
+    async for order in db.orders.find({"invoice_number": {"$nin": [None, ""]}}, {"_id": 0}):
+        if await db.invoices.find_one({"order_id": order["id"]}, {"_id": 1}):
+            continue
+        shipped = _status_value(order) == OrderStatus.SHIPPED.value
+        on_sef = await db.einvoices.find_one({"order_id": order["id"], "status": {"$in": list(_SEF_ACTIVE)}}, {"_id": 1})
+        if not shipped and not on_sef and not order.get("shipped_at"):
+            continue  # a number drawn for an e-invoice SEF refused: the next attempt uses it
+        try:
+            doc = await _store_invoice(order, None, "migration")
+        except HTTPException as exc:
+            logger.error("Order %s: invoice %s not migrated: %s", order["id"], order["invoice_number"], exc.detail)
+            continue
+        if not shipped and not on_sef:
+            await db.invoices.update_one({"id": doc["id"]}, {"$set": {
+                "status": "storno", "storno_at": now_iso(), "storno_date": _belgrade_today().isoformat(),
+                "storno_reason": "Porudžbina vraćena posle otpreme"}})
+            await db.orders.update_one({"id": order["id"]}, {"$set": _NO_INVOICE_FIELDS})
+    await db.system_runs.update_one({"_id": "migrate_invoices"}, {"$set": {"at": now_iso()}}, upsert=True)
+
+
+class InvoiceIssueInput(BaseModel):
+    delivery_date: Optional[str] = None  # date of supply; default the shipment, else today
+    due_date: Optional[str] = None  # default the payment terms of the order / customer
+    invoice_number: Optional[str] = Field(default=None, max_length=40)  # manual numbering
+    note: Optional[str] = Field(default=None, max_length=500)
+    vat_note: Optional[str] = Field(default=None, max_length=300)  # why a VAT payer charges no VAT on a line
+    confirm_incomplete: bool = False  # issue although data the law asks for is missing
+
+
+class InvoiceStornoInput(BaseModel):
+    reason: str = Field(min_length=1, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v):
+        if not v.strip():
+            raise ValueError("A reason is required")
+        return v.strip()
+
+
+class DeliveryInput(BaseModel):
+    address: Optional[str] = Field(default="", max_length=200)  # empty = the customer's address
+    from_address: Optional[str] = Field(default="", max_length=200)  # empty = the company's address
+    carrier: Optional[str] = Field(default="", max_length=200)  # empty = own transport
+    vehicle: Optional[str] = Field(default="", max_length=50)
+    driver: Optional[str] = Field(default="", max_length=100)
+    note: Optional[str] = Field(default="", max_length=300)
+
+
+def _invoice_row(doc: dict) -> dict:
+    return {k: v for k, v in doc.items() if k not in ("_id", "lines", "seller")}
+
+
+async def _invoice_draft(order_id: str, inp: InvoiceIssueInput, user: User) -> Dict[str, Any]:
+    """Everything the issue dialog shows; `errors` stop the issue, `missing` only until it is confirmed."""
+    order = await get_scoped_or_404("orders", order_id, user)
+    client, customer = await _order_parties(order)
+    if not (_status_value(order) == OrderStatus.SHIPPED.value or _is_direct(order, client)):
+        raise HTTPException(status_code=409, detail="Only a shipped order can be invoiced")
+    await _require_no_live_invoice(order_id)
+    await _require_no_active_einvoice(order_id)
+    today = _belgrade_today().isoformat()
+    for name in ("delivery_date", "due_date"):
+        if getattr(inp, name):
+            _parse_date(getattr(inp, name), name)
+    # The order may still carry the date of an earlier attempt: an invoice is dated the day it is issued.
+    doc = _invoice_doc({**order, "invoiced_at": None}, client, customer, user, "manual", issue_date=today, delivery_date=inp.delivery_date,
+                       due_date=inp.due_date, note=inp.note, vat_note=inp.vat_note)
+    errors = []
+    if doc["delivery_date"] > today:
+        errors.append("delivery_after_issue")
+    if doc["due_date"] and doc["due_date"] < today:
+        errors.append("due_before_issue")
+    manual = client.get("invoice_numbering", "auto") == "manual"
+    if not order.get("invoice_number"):
+        typed = (inp.invoice_number or "").strip()
+        if manual and not typed:
+            errors.append("invoice_number")
+        elif manual and await _invoice_number_used(order["client_id"], typed):
+            errors.append("invoice_number_used")
+        elif not manual and not client.get("invoice_prefix"):
+            errors.append("invoice_prefix")
+        doc["number"] = typed if manual else None
+    return {"order": order, "client": client, "doc": doc, "errors": errors, "manual_numbering": manual and not order.get("invoice_number")}
+
+
+@api_router.post("/orders/{order_id}/invoice/preview")
+async def preview_invoice(order_id: str, inp: InvoiceIssueInput, current_user: User = Depends(require_manager)):
+    draft = await _invoice_draft(order_id, inp, current_user)
+    doc = draft["doc"]
+    return {"errors": draft["errors"], "missing": doc["missing"], "manual_numbering": draft["manual_numbering"],
+            "delivery_date": doc["delivery_date"], "due_date": doc["due_date"], "issue_date": doc["issue_date"],
+            # Between two companies in the VAT system only the e-invoice counts; whether the buyer is in it we don't know.
+            "sef_hint": doc["vat_payer"] is not False and bool(doc["buyer"]["pib"]),
+            "html": documents.invoice_html(doc, draft["client"].get("logo"), draft=True)}
+
+
+@api_router.post("/orders/{order_id}/invoice")
+async def issue_invoice(order_id: str, inp: InvoiceIssueInput, current_user: User = Depends(require_manager)):
+    draft = await _invoice_draft(order_id, inp, current_user)
+    problems = draft["errors"] + ([] if inp.confirm_incomplete else draft["doc"]["missing"])
+    if problems:
+        raise HTTPException(status_code=422, detail={"problems": problems})
+    order = draft["order"]
+    if order.get("invoice_number"):
+        await db.orders.update_one({"id": order_id}, {"$set": {"invoiced_at": now_iso()}})
+    else:
+        await _assign_order_invoice_number(order, inp.invoice_number)
+    order = await _give_delivery_number(await db.orders.find_one({"id": order_id}, {"_id": 0}))
+    doc = await _store_invoice(order, current_user, "manual", delivery_date=draft["doc"]["delivery_date"],
+                               due_date=draft["doc"]["due_date"], note=inp.note, vat_note=inp.vat_note)
+    await _audit(current_user, "invoice.issue", "invoice", doc["id"], doc["number"], doc["client_id"], {"grand": doc["grand"]})
+    return _invoice_row(doc)
+
+
+@api_router.post("/invoices/{invoice_id}/storno")
+async def storno_invoice(invoice_id: str, inp: InvoiceStornoInput, current_user: User = Depends(require_manager)):
+    invoice = await get_scoped_or_404("invoices", invoice_id, current_user)
+    await _require_no_active_einvoice(invoice["order_id"])  # sent to SEF: storno it there, this copy follows
+    doc = await _storno_invoice(invoice, inp.reason, current_user)
+    await db.orders.update_one({"id": invoice["order_id"], "invoice_number": invoice["number"]}, {"$set": _NO_INVOICE_FIELDS})
+    return _invoice_row(doc)
+
+
+class InvoiceCompleteInput(BaseModel):
+    vat_note: Optional[str] = Field(default=None, max_length=300)
+
+
+@api_router.post("/invoices/{invoice_id}/complete")
+async def complete_invoice(invoice_id: str, inp: InvoiceCompleteInput, current_user: User = Depends(require_manager)):
+    """Fills in only what the invoice lacks (e.g. the buyer's PIB, entered meanwhile). What it already states never changes."""
+    invoice = await get_scoped_or_404("invoices", invoice_id, current_user)
+    if invoice["status"] != "issued" or not invoice.get("missing"):
+        raise HTTPException(status_code=409, detail="Nothing to complete on this invoice")
+    client = await db.clients.find_one({"id": invoice["client_id"]}, {"_id": 0}) or {}
+    customer = await db.customers.find_one({"id": invoice.get("customer_id"), "client_id": invoice["client_id"]}, {"_id": 0}) or {}
+    update: Dict[str, Any] = {}
+    for key, current in (("seller", client), ("buyer", customer)):
+        fresh = documents.party_snapshot(current)
+        update[key] = {f: invoice[key].get(f) or fresh[f] for f in fresh}
+    update["vat_note"] = invoice.get("vat_note") or (inp.vat_note or "").strip()
+    update["missing"] = documents.missing_fields(update["seller"], update["buyer"], invoice.get("vat_payer"), invoice["lines"], update["vat_note"])
+    await db.invoices.update_one({"id": invoice_id, "status": "issued"}, {"$set": update})
+    await _audit(current_user, "invoice.complete", "invoice", invoice_id, invoice["number"], invoice["client_id"],
+                 {"filled": [m for m in invoice["missing"] if m not in update["missing"]]})
+    return _invoice_row({**invoice, **update})
+
+
+def _invoice_query(user: User, from_date: Optional[str], to_date: Optional[str], status: Optional[str], q: Optional[str]) -> dict:
+    query = _scope_query(user)
+    bounds = {}
+    if from_date:
+        bounds["$gte"] = _parse_date(from_date, "from_date").date().isoformat()
+    if to_date:
+        bounds["$lte"] = _parse_date(to_date, "to_date").date().isoformat()
+    if bounds:
+        query = {**query, "issue_date": bounds}
+    if status == "incomplete":
+        query = {**query, "status": "issued", "missing.0": {"$exists": True}}
+    elif status:
+        query = {**query, "status": status}
+    if q and q.strip():
+        pattern = {"$regex": re.escape(q.strip()), "$options": "i"}
+        query = {**query, "$or": [{"number": pattern}, {"buyer_name": pattern}, {"buyer.pib": pattern}]}
+    return query
+
+
+async def _with_sef_status(rows: List[dict]) -> List[dict]:
+    """Adds `sef_status`: the state of the e-invoice sent under the same number (None = not sent)."""
+    sent: Dict[tuple, str] = {}
+    async for e in db.einvoices.find({"order_id": {"$in": [r["order_id"] for r in rows]}},
+                                     {"_id": 0, "order_id": 1, "number": 1, "status": 1}).sort("created_at", 1):
+        sent[(e["order_id"], e["number"])] = e["status"]
+    return [{**r, "sef_status": sent.get((r["order_id"], r["number"]))} for r in rows]
+
+
+InvoiceStatusFilter = Optional[Literal["issued", "storno", "incomplete"]]
+
+
+@api_router.get("/invoices")
+async def list_invoices(
+    response: Response, from_date: Optional[str] = None, to_date: Optional[str] = None, status: InvoiceStatusFilter = None,
+    q: Optional[str] = Query(None, max_length=100), limit: int = Query(50, ge=1, le=500), skip: int = Query(0, ge=0),
+    current_user: User = Depends(require_manager),
+):
+    """Issued invoices, newest first (`X-Total-Count` = how many match). Dates are the issue date, inclusive."""
+    query = _invoice_query(current_user, from_date, to_date, status, q)
+    response.headers["X-Total-Count"] = str(await db.invoices.count_documents(query))
+    rows = await db.invoices.find(query, {"_id": 0, "lines": 0, "seller": 0}).sort("issued_at", -1).skip(skip).limit(limit).to_list(None)
+    return await _with_sef_status(rows)
+
+
+@api_router.get("/invoices/waiting")
+async def orders_waiting_for_invoice(
+    response: Response, limit: int = Query(50, ge=1, le=500), skip: int = Query(0, ge=0), current_user: User = Depends(require_roles(Role.ADMIN)),
+):
+    """Orders that can be invoiced and have no live invoice: shipped ones, and new ones of a client without the warehouse module."""
+    client = await db.clients.find_one({"id": current_user.client_id}, {"_id": 0}) or {}
+    statuses = [OrderStatus.SHIPPED.value]
+    if Module.WAREHOUSE.value not in effective_modules(client):
+        statuses.append(OrderStatus.NEW.value)
+    # Not by the number: one drawn for an e-invoice that SEF refused is on the order while the invoice is not issued yet.
+    query = {"client_id": current_user.client_id, "status": {"$in": statuses}, "invoice_id": None}
+    response.headers["X-Total-Count"] = str(await db.orders.count_documents(query))
+    docs = await db.orders.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(None)
+    return [_order_out(d) for d in docs]
+
+
+@api_router.get("/invoices/export")
+async def export_invoices(
+    from_date: Optional[str] = None, to_date: Optional[str] = None, status: InvoiceStatusFilter = None,
+    q: Optional[str] = Query(None, max_length=100), current_user: User = Depends(require_manager),
+):
+    """Excel for the accountant: one row per invoice, taxable base and VAT per rate, a total without stornoed ones."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    import io
+
+    query = _invoice_query(current_user, from_date, to_date, status, q)
+    rows = await _with_sef_status(await db.invoices.find(query, {"_id": 0, "lines": 0, "seller": 0}).sort("issued_at", 1).to_list(None))
+    rates = sorted({c["vat_rate"] for r in rows for c in r["categories"]} | {20, 10}, reverse=True)
+    headers = ["Broj fakture", "Datum izdavanja", "Datum prometa", "Rok plaćanja", "Kupac", "PIB", "Matični broj", "Adresa"]
+    for rate in rates:
+        headers += [f"Osnovica {rate:g}%", f"PDV {rate:g}%"]
+    headers += ["Osnovica ukupno", "PDV ukupno", "Ukupno", "Status", "Datum storna", "Razlog storna", "SEF"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Fakture"
+    ws.append(headers)
+
+    def put(row: int, values: list) -> None:
+        for col, value in enumerate(values, start=1):
+            cell = ws.cell(row=row, column=col)
+            cell.value = value
+            if isinstance(value, str):
+                cell.data_type = "s"  # a name that starts with "=" stays text, never a formula
+            elif isinstance(value, date):
+                cell.number_format = "DD.MM.YYYY"
+            elif isinstance(value, (int, float)):
+                cell.number_format = "#,##0.00"
+
+    as_date = lambda iso: date.fromisoformat(iso) if iso else None  # noqa: E731
+    sef_labels = {"sending": "Slanje u toku", "sent": "Poslata", "approved": "Prihvaćena", "rejected": "Odbijena",
+                  "cancelled": "Otkazana", "storno": "Stornirana", "error": "Greška"}
+    sums = [0.0] * (2 * len(rates) + 3)
+    for index, r in enumerate(rows, start=2):
+        by_rate = {c["vat_rate"]: c for c in r["categories"]}
+        amounts = [v for rate in rates for v in (by_rate.get(rate, {}).get("taxable", 0), by_rate.get(rate, {}).get("vat", 0))]
+        amounts += [r["subtotal"], r["vat"], r["grand"]]
+        if r["status"] == "issued":
+            sums = [round2(a + b) for a, b in zip(sums, amounts)]
+        buyer = r["buyer"]
+        put(index, [r["number"], as_date(r["issue_date"]), as_date(r["delivery_date"]), as_date(r.get("due_date")), buyer.get("name"),
+                    buyer.get("pib"), buyer.get("registration_number"), documents.full_address(buyer), *amounts,
+                    "Izdata" if r["status"] == "issued" else "Stornirana", as_date(r.get("storno_date")), r.get("storno_reason"),
+                    sef_labels.get(r["sef_status"], "")])
+    put(len(rows) + 2, ["Ukupno bez storniranih", *[None] * 7, *sums])
+    for row in (1, len(rows) + 2):
+        for cell in ws[row]:
+            cell.font = Font(bold=True)
+    for col in range(1, len(headers) + 1):
+        letter = ws.cell(row=1, column=col).column_letter
+        ws.column_dimensions[letter].width = 32 if headers[col - 1] in ("Kupac", "Adresa", "Razlog storna") else 17
+    ws.freeze_panes = "B2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="fakture.xlsx"'},
+    )
+
+
+@api_router.get("/invoices/{invoice_id}/document")
+async def invoice_document(invoice_id: str, current_user: User = Depends(require_manager)):
+    """The printed invoice, a stornoed one included."""
+    invoice = await get_scoped_or_404("invoices", invoice_id, current_user)
+    client = await db.clients.find_one({"id": invoice["client_id"]}, {"_id": 0, "logo": 1}) or {}
+    return {"kind": "invoice", "number": invoice["number"], "html": documents.invoice_html(invoice, client.get("logo"))}
+
+
+@api_router.put("/orders/{order_id}/delivery", response_model=OrderOut)
+async def set_order_delivery(
+    order_id: str, inp: DeliveryInput, current_user: User = Depends(require_roles(Role.SUPERADMIN, Role.ADMIN, Role.WAREHOUSE)),
+):
+    """Who carries the goods and where. For a client without the warehouse module this also makes the delivery note."""
+    order = await get_scoped_or_404("orders", order_id, current_user)
+    _require_not_taken_by_other(order, current_user)
+    client, _ = await _order_parties(order)
+    direct = _is_direct(order, client)
+    if not direct and _status_value(order) not in (OrderStatus.IN_PROGRESS.value, OrderStatus.SHIPPED.value):
+        raise HTTPException(status_code=409, detail="A delivery note is made for an order that is being packed or was shipped")
+    delivery = {k: (v or "").strip() for k, v in inp.dict().items()}
+    if direct:
+        delivery["date"] = (order.get("delivery") or {}).get("date") or _belgrade_today().isoformat()
+    await db.orders.update_one({"id": order_id}, {"$set": {"delivery": delivery}})
+    order = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    return _order_out(await _give_delivery_number(order) if direct else order)
+
+
+@api_router.get("/orders/{order_id}/documents/{kind}")
+async def order_document(order_id: str, kind: Literal["order", "delivery", "invoice"], current_user: User = Depends(get_current_user)):
+    """A document of the order as HTML, ready to print or to turn into a PDF (portal and mobile app)."""
+    order = await _get_order_for_processing(order_id, current_user)
+    invoice = await _live_invoice(order_id)
+    client, customer = await _order_parties(order)
+    logo = client.get("logo")
+    if kind == "invoice":
+        if not invoice:
+            raise HTTPException(status_code=404, detail="No invoice was issued for this order")
+        return {"kind": kind, "number": invoice["number"], "html": documents.invoice_html(invoice, logo)}
+    # An invoiced order shows the parties as on its invoice, so the documents of one delivery agree.
+    seller = invoice["seller"] if invoice else documents.party_snapshot(client)
+    buyer = invoice["buyer"] if invoice else documents.party_snapshot(customer)
+    if kind == "order":
+        if client.get("vat_payer") is False and not invoice:
+            order = _without_vat(order)
+        ordered_on = local_date_of(order["created_at"]).isoformat()
+        return {"kind": kind, "number": order_id[:8].upper(),
+                "html": documents.order_html(order, seller, buyer, logo, ordered_on, client.get("vat_payer"))}
+    shipped = _status_value(order) == OrderStatus.SHIPPED.value
+    final = shipped or (_is_direct(order, client) and bool(order.get("delivery_number")))
+    if shipped and not order.get("delivery_number"):
+        order = await _give_delivery_number(order)  # shipped before delivery notes had numbers
+    on = local_date_of(order["shipped_at"]).isoformat() if shipped and order.get("shipped_at") else (
+        (invoice or {}).get("delivery_date") or (order.get("delivery") or {}).get("date"))
+    return {"kind": kind, "number": order.get("delivery_number") if final else None,
+            "html": documents.delivery_html(order, seller, buyer, logo, on, final, (invoice or {}).get("number"))}
 
 
 app.include_router(api_router)
