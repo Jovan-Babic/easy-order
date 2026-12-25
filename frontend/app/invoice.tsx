@@ -19,8 +19,8 @@ import dayjs from "dayjs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
-import { api, Order } from "@/src/api";
-import { buildInvoiceText, buildInvoiceHtml, invoiceDueDate, invoiceTerms } from "@/src/invoice";
+import { api, Order, OrderDocument } from "@/src/api";
+import { DocumentKind, asDocument, buildInvoiceText, invoiceTerms } from "@/src/invoice";
 import { customerAddress as addressOf, paymentTermsText } from "@/src/components/CustomerInfoSheet";
 import { lineQtyLabel, perUnit } from "@/src/utils/units";
 import { computeTotals, effectiveDiscountPct, effectiveQty, invoiceLines, isShipped, lineNet, money } from "@/src/calc";
@@ -40,6 +40,9 @@ export default function InvoiceScreen() {
   const [customerPib, setCustomerPib] = useState<string>("");
   const [customerPhone, setCustomerPhone] = useState<string>("");
   const [customerAddress, setCustomerAddress] = useState<string>("");
+  const [company, setCompany] = useState("");
+  const [kind, setKind] = useState<DocumentKind>("order");
+  const [invoice, setInvoice] = useState<OrderDocument | null>(null);
   const [customerTerms, setCustomerTerms] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -52,7 +55,14 @@ export default function InvoiceScreen() {
       setLoading(true);
       const o = await api.getOrder(id);
       setOrder(o);
-      const customers = await api.listCustomers();
+      setKind(o.invoice_id ? "invoice" : "order");
+      const [customers, client, doc] = await Promise.all([
+        api.listCustomers(),
+        api.getMyClient().catch(() => null), // the superadmin has no company
+        o.invoice_id ? api.getOrderDocument(id, "invoice").catch(() => null) : null,
+      ]);
+      setCompany(client?.name ?? "");
+      setInvoice(doc);
       const c = customers.find((x) => x.id === o.customer_id);
       setCustomerEmail(c?.email || "");
       setCustomerPib(c?.pib || "");
@@ -70,27 +80,35 @@ export default function InvoiceScreen() {
 
   const contact = { pib: customerPib, phone: customerPhone, address: customerAddress, email: customerEmail, payment_terms_days: customerTerms };
   const terms = order ? invoiceTerms(order, contact) : null;
-  const due = order ? invoiceDueDate(order, contact) : null;
+  const shown = order ? asDocument(order, kind) : null;
+  const day = (iso?: string | null) => (iso ? dayjs(iso).format("DD.MM.YYYY") : "");
+  const title = t(kind === "invoice" ? "invoiceTitle" : "orderTitle");
+  const text = () =>
+    buildInvoiceText(order!, kind, lang, { ...contact, company, supply_date: invoice?.delivery_date, due_date: invoice?.due_date });
+  // The same document as in the portal, made by the backend (company, logo, VAT per rate).
+  const makePdf = async () => {
+    const doc = await api.getOrderDocument(order!.id, kind);
+    return (await Print.printToFileAsync({ html: doc.html })).uri;
+  };
 
   const copy = async () => {
     if (!order) return;
-    await Clipboard.setStringAsync(buildInvoiceText(order, lang, contact));
+    await Clipboard.setStringAsync(text());
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     showToast(t("copied"));
   };
 
   const sendEmail = async () => {
     if (!order) return;
-    const body = buildInvoiceText(order, lang, contact);
-    const subject = `${t("invoiceTitle")} - ${order.customer_name}`;
+    const body = text();
+    const subject = [title, shown?.invoice_number, company || order.customer_name].filter(Boolean).join(" - ");
     const available = await MailComposer.isAvailableAsync().catch(() => false);
     if (available) {
       let attachments: string[] = [];
       try {
-        const { uri } = await Print.printToFileAsync({ html: buildInvoiceHtml(order, lang, contact) });
-        attachments = [uri];
+        attachments = [await makePdf()];
       } catch {
-        attachments = [];
+        showToast(t("pdfError")); // the email still opens, with the text only
       }
       await MailComposer.composeAsync({
         recipients: customerEmail ? [customerEmail] : [],
@@ -107,8 +125,7 @@ export default function InvoiceScreen() {
   const exportPdf = async () => {
     if (!order) return;
     try {
-      const html = buildInvoiceHtml(order, lang, contact);
-      const { uri } = await Print.printToFileAsync({ html });
+      const uri = await makePdf();
       const canShare = await Sharing.isAvailableAsync().catch(() => false);
       if (canShare) {
         await Sharing.shareAsync(uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
@@ -126,7 +143,7 @@ export default function InvoiceScreen() {
         <Pressable testID="invoice-back" onPress={() => router.back()} hitSlop={12} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={24} color={colors.onSurface} />
         </Pressable>
-        <Text style={styles.headerTitle}>{t("invoice")}</Text>
+        <Text style={styles.headerTitle}>{t(kind === "invoice" ? "invoice" : "purchaseOrder")}</Text>
         <View style={{ width: 24 }} />
       </View>
 
@@ -134,7 +151,7 @@ export default function InvoiceScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={colors.brand} size="large" />
         </View>
-      ) : !order ? (
+      ) : !order || !shown ? (
         <View style={styles.center}>
           <Text style={styles.mutedText}>—</Text>
         </View>
@@ -144,23 +161,33 @@ export default function InvoiceScreen() {
             contentContainerStyle={{ padding: spacing.lg, paddingBottom: safeBottom + 120 }}
             showsVerticalScrollIndicator={false}
           >
+            {!!order.invoice_id && (
+              <View style={styles.kinds}>
+                {(["invoice", "order"] as const).map((k) => (
+                  <Pressable key={k} testID={`document-${k}`} onPress={() => setKind(k)} style={[styles.kind, kind === k && styles.kindActive]}>
+                    <Text style={[styles.kindText, kind === k && styles.kindTextActive]}>{t(k === "invoice" ? "invoice" : "purchaseOrder")}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             <View style={styles.receipt} testID="invoice-receipt">
               <View style={styles.receiptHead}>
                 <Ionicons name="storefront" size={26} color={colors.brand} />
-                <Text style={styles.brandTitle}>Easy Order</Text>
+                <Text style={styles.brandTitle}>{company || "Easy Order"}</Text>
               </View>
-              <Text style={styles.docTitle}>{t("invoiceTitle")}</Text>
+              <Text style={styles.docTitle}>{title}</Text>
 
               <View style={styles.metaBlock}>
                 <Row label={t("customer")} value={order.customer_name} bold />
                 {!!customerPib && <Row label={t("pib")} value={customerPib} />}
                 {!!customerAddress && <Row label={t("address")} value={customerAddress} />}
                 {!!customerPhone && <Row label={t("phone")} value={customerPhone} />}
-                {!!order.invoice_number && <Row label={t("invoiceNumber")} value={order.invoice_number} bold />}
-                {order.invoiced_at ? (
+                {!!shown.invoice_number && <Row label={t("invoiceNumber")} value={shown.invoice_number} bold />}
+                {shown.invoiced_at ? (
                   <>
-                    <Row label={t("invoiceDate")} value={dayjs(order.invoiced_at).format("DD.MM.YYYY")} bold />
-                    {!!due && <Row label={t("dueDate")} value={due} bold />}
+                    <Row label={t("invoiceDate")} value={day(shown.invoiced_at)} bold />
+                    {!!invoice?.delivery_date && <Row label={t("supplyDate")} value={day(invoice.delivery_date)} />}
+                    {!!invoice?.due_date && <Row label={t("dueDate")} value={day(invoice.due_date)} bold />}
                     <Row label={t("orderDate")} value={dayjs(order.created_at).format("DD.MM.YYYY HH:mm")} />
                   </>
                 ) : (
@@ -172,25 +199,25 @@ export default function InvoiceScreen() {
 
               <View style={styles.divider} />
 
-              {invoiceLines(order).map((it, i) => (
+              {invoiceLines(shown).map((it, i) => (
                 <View key={i} style={styles.item} testID={`invoice-item-${i}`}>
                   <Text style={styles.itemName}>{i + 1}. {it.name}</Text>
                   {!!it.sku && <Row label={t("productSku")} value={it.sku} />}
                   {!!it.manufacturer && <Row label={t("manufacturer")} value={it.manufacturer} />}
                   <Row label={t("priceNoVat")} value={`${money(it.price_no_vat ?? 0)}${perUnit(it)}`} />
-                  <Row label={t("orderedPieces")} value={lineQtyLabel(effectiveQty(it, isShipped(order)), it)} />
+                  <Row label={t("orderedPieces")} value={lineQtyLabel(effectiveQty(it, isShipped(shown)), it)} />
                   <Row label={t("supplierDiscount")} value={`${it.discount ?? 0}%`} />
                   <Row label={t("additionalDiscount")} value={`${it.additional_discount ?? 0}%`} />
                   <Row label={t("totalDiscount")} value={`${money(effectiveDiscountPct(it))}%`} />
                   <Row label={t("vatRate")} value={`${it.vat_rate ?? 0}%`} />
-                  <Row label={t("lineTotal")} value={money(lineNet(it, isShipped(order)))} bold />
+                  <Row label={t("lineTotal")} value={money(lineNet(it, isShipped(shown)))} bold />
                 </View>
               ))}
 
               <View style={styles.divider} />
 
               {(() => {
-                const tot = computeTotals(order);
+                const tot = computeTotals(shown);
                 return (
                   <View style={styles.totalsBlock} testID="invoice-totals">
                     <Row label={t("subtotal")} value={money(tot.subtotal)} />
@@ -261,6 +288,19 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     marginBottom: spacing.lg,
   },
+  kinds: { flexDirection: "row", gap: spacing.sm, marginBottom: spacing.md },
+  kind: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSecondary,
+  },
+  kindActive: { borderColor: colors.brand, backgroundColor: colors.brand },
+  kindText: { fontSize: font.base, fontWeight: "700", color: colors.onSurfaceSecondary },
+  kindTextActive: { color: colors.onBrand },
   metaBlock: { gap: spacing.xs },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.lg },
   item: {

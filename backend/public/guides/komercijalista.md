@@ -15,7 +15,7 @@ Easy Order je aplikacija u kojoj kod kupca primate porudžbinu: izaberete kupca,
 > 2. **Nađi artikal** – pretraga po nazivu, šifri, proizvođaču ili barkodu.
 > 3. **Upiši količinu** i po potrebi izaberi **dodatni popust**.
 > 4. Dole pritisni **Potvrdi**, proveri spisak i ponovo **Potvrdi**.
-> 5. Na ekranu **Faktura** pošalji narudžbenicu kupcu (email, PDF ili kopiraj).
+> 5. Na ekranu **Narudžbenica** pošalji narudžbenicu kupcu (email, PDF ili kopiraj).
 <!-- modul: focus -->
 >
 > Pazite na artikle označene kao **U fokusu** – to su artikli koje vaša firma želi da se više nude (odeljak 5).
@@ -275,15 +275,15 @@ Otvara se spisak za proveru: svaki artikal sa količinom i popustima.
 
 ---
 
-## 7. Faktura (narudžbenica) – slanje kupcu
+## 7. Narudžbenica i faktura – slanje kupcu
 
-Posle potvrde otvara se ekran **Faktura** sa svim podacima kupca, stavkama i ukupnim iznosom. Ako kupac ima upisanu **valutu plaćanja**, i ona je na fakturi, a kada roba bude poslata i faktura dobije datum, tu je i **datum dospeća** (datum fakture + valuta). Kod stavki je i šifra artikla.
+Posle potvrde otvara se ekran **Narudžbenica** sa svim podacima kupca, stavkama i ukupnim iznosom. Ako kupac ima upisanu **valutu plaćanja**, i ona je tu. Kod stavki je i šifra artikla.
 
-![Faktura](slike/komercijalista/13-faktura.png)
+![Narudžbenica](slike/komercijalista/13-faktura.png)
 
 1. **Pošalji na email** – otvara email sa narudžbenicom u PDF-u. Ako kupac ima email u sistemu, već je upisan kao primalac.
 2. **Sačuvaj PDF** – pravi PDF koji možete da podelite (Viber, WhatsApp, Drive…).
-3. **Kopiraj fakturu** – kopira narudžbenicu kao tekst, pa je nalepite u poruku.
+3. **Kopiraj tekst** – kopira narudžbenicu kao tekst, pa je nalepite u poruku.
 
 Na dnu su zbirovi:
 
@@ -291,13 +291,22 @@ Na dnu su zbirovi:
 
 1. **Osnovica (bez PDV-a)**, **PDV** i **Ukupno (sa PDV-om)**.
 
-Strelica gore levo vraća vas nazad. Istu fakturu kasnije otvarate iz **Istorije**.
+PDF ima podatke i logo vaše firme.
+
+**Faktura:** kada <!-- modul: warehouse -->magacin pošalje robu<!-- /modul --><!-- modul: !warehouse -->administrator izda fakturu<!-- /modul -->, na istom ekranu se gore pojavljuju dugmad **Faktura** i **Narudžbenica**. Na fakturi su broj, datum prometa i datum dospeća, a šaljete je kupcu na isti način. Fakturu ne možete da menjate.
+
+![Izdata faktura](slike/komercijalista/38-izdata-faktura.png)
+
+1. **Faktura** – izdata faktura.
+2. **Narudžbenica** – šta je kupac prvobitno poručio.
+
+Strelica gore levo vraća vas nazad. Isti dokument kasnije otvarate iz **Istorije**.
 
 ---
 
 ## 8. Istorija – praćenje porudžbina
 
-Kartica **Istorija** (dole desno) prikazuje vaše porudžbine, najnovije na vrhu. Učitava se poslednjih 30, a dugme **Učitaj još** na dnu liste dodaje sledećih 30. Dodirom na porudžbinu otvarate njenu fakturu.
+Kartica **Istorija** (dole desno) prikazuje vaše porudžbine, najnovije na vrhu. Učitava se poslednjih 30, a dugme **Učitaj još** na dnu liste dodaje sledećih 30. Dodirom na porudžbinu otvarate njenu narudžbenicu, odnosno fakturu kada je izdata.
 
 ![Istorija](slike/komercijalista/15-istorija.png)
 

@@ -256,6 +256,13 @@ export type ClientInfo = {
   invoice_prefix?: string;
 };
 
+export type OrderDocument = {
+  number: string | null;
+  html: string;
+  delivery_date?: string; // invoice only
+  due_date?: string | null;
+};
+
 export type OrderStatus = "new" | "in_progress" | "shipped" | "rejected" | "canceled";
 
 export type StatusChange = {
@@ -278,7 +285,8 @@ export type Order = {
   assigned_to_name?: string | null;
   shipped_at?: string | null;
   invoice_number?: string | null;
-  invoiced_at?: string | null; // invoice date: set with the number, never changes
+  invoice_id?: string | null; // the live invoice; without it there is only the purchase order
+  invoiced_at?: string | null; // invoice date: set with the number
   payment_terms_days?: number | null; // the customer's payment terms when the order was placed
 
   created_by_user_id?: string | null;
@@ -502,6 +510,8 @@ export const api = {
   setPickedQty: (id: string, items: { product_id: string; picked_qty: number | null }[]) =>
     req<Order>(`/orders/${id}/items`, { method: "PATCH", body: JSON.stringify({ items }) }),
   getOrder: (id: string) => req<Order>(`/orders/${id}`),
+  /** The document as the backend prints it (HTML, the same as in the portal). */
+  getOrderDocument: (id: string, kind: "order" | "invoice") => req<OrderDocument>(`/orders/${id}/documents/${kind}`),
   createOrder: (o: { customer_id: string; items: OrderLineInput[] }) =>
     req<Order>("/orders", { method: "POST", body: JSON.stringify(o) }),
   deleteOrder: (id: string) =>

@@ -47,10 +47,11 @@ const CUST = 'Market Lipa'; // a new order of the seed (keks + čokolada); the f
   ], clip);
 
   // --- p3. delivery note
-  await page.getByRole('button', { name: 'Otpremnica' }).click(); await wait(1500);
+  await page.getByRole('button', { name: 'Otpremnica' }).click(); await wait(3000);
   await shot(page, O + 'p3-otpremnica.png', [
-    { sel: { text: 'Otpremnica', exact: true, nth: 0 }, n: 1, pad: 6 },
-    { sel: { text: 'Štampaj / Sačuvaj PDF', exact: true }, n: 2, pad: 6, badge: 'right' },
+    await union(page, ['[role=dialog] button:text-is("Narudžbenica")', '[role=dialog] button:text-is("Faktura")']).then((b) => ({ sel: b, n: 1, pad: 6 })),
+    { sel: { text: 'Podaci o prevozu', exact: true }, n: 2, pad: 6 },
+    { sel: { text: 'Štampaj / Sačuvaj PDF', exact: true }, n: 3, pad: 6, badge: 'right' },
   ], { x: 0, y: 0, width: 1280, height: 860 });
   await page.keyboard.press('Escape'); await wait(500);
   }

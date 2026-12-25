@@ -40,6 +40,7 @@ const NAV_ITEMS: Array<{ href: string; labelKey: TranslationKey; roles: readonly
   { href: "/integrations", labelKey: "integrations", roles: ["superadmin", "admin"], module: "sef" },
   { href: "/stock", labelKey: "stock", roles: ["admin", "warehouse"], module: "stock" },
   { href: "/orders", labelKey: "orders", roles: ["admin", "warehouse"] },
+  { href: "/invoices", labelKey: "invoices", roles: ["admin"] },
   { href: "/guide", labelKey: "guide", roles: ["admin", "warehouse"] },
   { href: "/app", labelKey: "app", roles: ["superadmin", "admin", "warehouse"] },
 ];
@@ -47,7 +48,7 @@ const NAV_ITEMS: Array<{ href: string; labelKey: TranslationKey; roles: readonly
 // Menu order per role (an item missing from a list goes to the end).
 const NAV_ORDER: Record<string, string[]> = {
   superadmin: ["/dashboard", "/clients", "/subscriptions", "/pricing", "/payments", "/billing-drafts", "/users", "/integrations", "/inquiries", "/announcements", "/audit", "/units", "/settings", "/app"],
-  admin: ["/dashboard", "/seats", "/billing", "/users", "/customers", "/products", "/orders", "/warehouse", "/stock", "/focus", "/targets", "/visits", "/reports", "/integrations", "/guide", "/app"],
+  admin: ["/dashboard", "/seats", "/billing", "/users", "/customers", "/products", "/orders", "/invoices", "/warehouse", "/stock", "/focus", "/targets", "/visits", "/reports", "/integrations", "/guide", "/app"],
   warehouse: ["/warehouse", "/stock", "/orders", "/guide", "/app"],
 };
 
