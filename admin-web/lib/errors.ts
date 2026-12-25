@@ -18,6 +18,15 @@ const KNOWN: Record<string, TranslationKey> = {
   "Reason expiry needs expiry tracking": "errFocusExpiryTracking",
   "A route cannot start in the past": "errRoutePast",
   "Customer is already on a route": "errOnRoute",
+  "Order has an issued invoice": "errOrderInvoiced",
+  "Order has an issued e-invoice": "errOrderEinvoiced",
+  "Order has an invoice - it cannot be deleted": "errOrderHasInvoice",
+  "Invoice is already stornoed": "errInvoiceStornoed",
+  "Set the invoice prefix for this client first": "errInvoicePrefix",
+  "Invoice number is already used": "errInvoiceNumberUsed",
+  "Only a shipped order can be invoiced": "errInvoiceNotShipped",
+  "A delivery note is made for an order that is being packed or was shipped": "errDeliveryNotReady",
+  "Nothing to complete on this invoice": "errInvoiceComplete",
 };
 
 const PREFIXED: Array<[string, TranslationKey]> = [

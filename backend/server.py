@@ -10624,7 +10624,8 @@ async def order_document(order_id: str, kind: Literal["order", "delivery", "invo
     if kind == "invoice":
         if not invoice:
             raise HTTPException(status_code=404, detail="No invoice was issued for this order")
-        return {"kind": kind, "number": invoice["number"], "html": documents.invoice_html(invoice, logo)}
+        return {"kind": kind, "number": invoice["number"], "html": documents.invoice_html(invoice, logo),
+                **{k: invoice[k] for k in ("issue_date", "delivery_date", "due_date")}}
     # An invoiced order shows the parties as on its invoice, so the documents of one delivery agree.
     seller = invoice["seller"] if invoice else documents.party_snapshot(client)
     buyer = invoice["buyer"] if invoice else documents.party_snapshot(customer)

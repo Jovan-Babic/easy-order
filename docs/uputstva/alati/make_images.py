@@ -23,3 +23,11 @@ for key, (bg, fg, title, sub) in items.items():
     w = d.textlength(title, font=f1); d.text((200 - w / 2, 168), title, font=f1, fill=fg)
     w = d.textlength(sub, font=f2); d.text((200 - w / 2, 215), sub, font=f2, fill="#444")
     im.save(f"{out}/{key}.png")
+
+# The demo firm's logo (documents of the order).
+im = Image.new("RGB", (520, 240), "white")
+d = ImageDraw.Draw(im)
+d.rounded_rectangle((20, 40, 180, 200), radius=28, fill="#0E7490")
+d.text((52, 78), "VM", font=ImageFont.truetype(F, 60), fill="white")
+d.text((205, 82), "MORAVA", font=ImageFont.truetype(F, 60), fill="#0E7490")
+im.save(f"{out}/logo.png")

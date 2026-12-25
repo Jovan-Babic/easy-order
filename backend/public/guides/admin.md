@@ -213,16 +213,48 @@ Stranica **Narudžbine** prikazuje sve porudžbine firme, najnovije prve, po 50 
 
 1. **Filteri**: status (<!-- modul: warehouse -->Nova, U pripremi, Poslato, Odbijeno, Otkazano<!-- /modul --><!-- modul: !warehouse -->Nova, Otkazano<!-- /modul -->) i period (**Od** / **Do**). Polje **Kupac ili broj fakture** traži porudžbinu po delu naziva kupca ili broja fakture, u svim stranama odjednom.
 2. **Tabela**: kupac, status, **Broj fakture** (dodeljuje se kad se porudžbina pošalje), broj stavki, ukupan iznos, ko je kreirao i datum.
-3. **Detalji** – otvara fakturu i otpremnicu.
-4. **Obriši** – brisanje porudžbine. Moguće je samo dok je porudžbina **Nova**.
+3. **Detalji** – otvara dokumente porudžbine: narudžbenicu, otpremnicu i fakturu.
+4. **Obriši** – brisanje porudžbine. Moguće je samo dok je porudžbina **Nova** i dok za nju nije izdata faktura.
 
-### Faktura i otpremnica
+### Narudžbenica, otpremnica i faktura
 
 ![Detalji porudžbine](slike/admin/15-narudzbina-detalji.png)
 
-1. **Faktura / Otpremnica** – prebacivanje između dokumenata.
-2. **Broj fakture** i podaci o kupcu, stavke sa količinom, cenom, popustom i ukupnim iznosom, pa osnovica, PDV i ukupno. Ako je poslato manje nego što je naručeno, ispod ukupnog iznosa piše **Naručeno** sa prvobitnim iznosom.
-3. **Štampaj / Sačuvaj PDF** – štampa ili čuva dokument.
+1. **Narudžbenica / Otpremnica / Faktura** – prebacivanje između dokumenata.
+2. **Štampaj / Sačuvaj PDF** – štampa ili čuva dokument.
+
+- **Narudžbenica** pokazuje šta je kupac naručio. To nije faktura.
+- **Otpremnica** ide uz robu i nema cene. <!-- modul: warehouse -->Broj dobija kada magacin pošalje porudžbinu, a do tada na njoj piše „NACRT“.<!-- /modul --><!-- modul: !warehouse -->Pravite je dugmetom **Napravi otpremnicu**.<!-- /modul --> Mesto isporuke, prevoznika, vozilo i vozača upisujete u **<!-- modul: warehouse -->Podaci o prevozu<!-- /modul --><!-- modul: !warehouse -->Napravi otpremnicu<!-- /modul -->**. Prazna polja znače: adresa kupca, adresa vaše firme i sopstveni prevoz.
+- **Faktura** se vidi kada je izdata.
+
+Na svim dokumentima su podaci vaše firme i **logo**, ako ga je vlasnik sistema dodao.
+
+### Fakture
+
+Na stranici **Fakture** su sve izdate fakture.
+
+![Fakture](slike/admin/28-fakture.png)
+
+1. **Izdate fakture / Čekaju fakturu** – drugi spisak su porudžbine za koje faktura može da se izda, a nije izdata.
+2. **Pretraga i filteri** – broj fakture, kupac ili PIB, status i period (po datumu izdavanja).
+3. **Izvezi u Excel** – fajl za knjigovođu: po jedan red za svaku fakturu iz izabranih filtera, sa osnovicom i PDV-om po stopama. Stornirane su u spisku, ali ne ulaze u zbir.
+4. **Otvori** – prikaz fakture i štampa.
+5. **Storniraj** – poništava fakturu, uz obavezan razlog.
+
+<!-- modul: warehouse -->
+**Izdavanje:** faktura nastaje sama kada magacin pošalje robu, prema spakovanim količinama. Ručno je izdajete samo posle storniranja: **Čekaju fakturu** → **Izdaj fakturu**.
+<!-- /modul -->
+<!-- modul: !warehouse -->
+**Izdavanje:** **Čekaju fakturu** → **Izdaj fakturu** (ili **Narudžbine** → **Detalji** → **Faktura**).
+<!-- /modul -->
+- U prozoru proverite **datum prometa** i **datum dospeća**, po želji upišite napomenu i pogledajte kako će faktura izgledati. Broj se dodeljuje tek kada kliknete **Izdaj fakturu** (ako firma numeriše ručno, upisujete ga sami).
+- Ako nedostaje obavezan podatak (na primer PIB ili adresa kupca), prozor ga navodi. Dopunite ga na stranici **Kupci**, ili izdajte fakturu i posle dopune kliknite **Dopuni** na spisku faktura.
+- Ako stavka ima stopu PDV-a 0%, upisujete osnov po kome se PDV ne obračunava.
+- Ako vaša firma nije u sistemu PDV-a, faktura nema PDV i to na njoj piše. Taj podatak podešava vlasnik sistema.
+
+> **Izdata faktura se ne menja.** Na njoj ostaju podaci i cene od dana izdavanja, i kad kasnije promenite kupca ili cenovnik. Grešku ispravljate storniranjem i novom fakturom. Broj stornirane fakture se ne koristi ponovo.
+
+> Ako su i vaša firma i kupac u sistemu PDV-a, faktura mora da se pošalje preko **SEF-a**. Odštampana faktura je tada samo kopija.
 
 <!-- modul: sef -->
 ### E-faktura preko SEF-a
@@ -235,7 +267,7 @@ U meniju je stranica **Integracije**, a uz porudžbine dugme **SEF**.
 3. Kliknite **Proveri vezu** uz taj ključ. Treba da piše „Veza radi“.
 4. U polju **Okruženje u kome se šalju fakture** izaberite Demo ili Produkciju (označeno je „u upotrebi“), uključite **Slanje faktura na SEF** i po potrebi podesite **rok plaćanja** (dana). Produkciju izaberite tek kad ceo tok proverite na demo okruženju.
 
-**Izdavanje fakture:** na stranici **Porudžbine** kliknite **SEF** uz <!-- modul: warehouse -->otpremljenu<!-- /modul --><!-- modul: !warehouse -->novu<!-- /modul --> porudžbinu.
+**Izdavanje fakture:** na stranici **Narudžbine** kliknite **SEF** uz <!-- modul: warehouse -->otpremljenu<!-- /modul --><!-- modul: !warehouse -->novu<!-- /modul --> porudžbinu.
 - Program pokazuje šta još nedostaje (na primer kupcu matični broj ili adresa, firmi PIB ili tekući račun, jedinici mere UBL šifra). Podatke kupca dopunjujete na stranici **Kupci**, a podatke firme (PIB, matični broj, adresa, PDV status, tekući račun) i šifre jedinica mere menja vlasnik sistema, pa mu se obratite. Posle dopune otvorite prozor ponovo.
 - Prikazani su datum izdavanja (uvek današnji), datum prometa<!-- modul: warehouse --> (datum otpreme)<!-- /modul -->, rok plaćanja i iznosi po stopi PDV-a.
 - **Proveri na SEF-u (demo)** proverava fakturu bez izdavanja, a samo je dostupno na demo okruženju.
@@ -244,7 +276,7 @@ U meniju je stranica **Integracije**, a uz porudžbine dugme **SEF**.
 <!-- modul: !warehouse -->
 - Vaša firma nema otpremu iz magacina, pa se faktura izdaje direktno iz **nove** porudžbine: sami birate **datum prometa** (ne posle današnjeg), a broj fakture se dodeljuje pri slanju (ako firma numeriše ručno, upisujete ga u prozoru).
 <!-- /modul -->
-- Porudžbina sa izdatom fakturom se **ne menja**: ne može da se izmeni, obriše ni da joj se promeni status. Prvo otkažite ili stornirajte fakturu.
+- Porudžbina sa izdatom fakturom se **ne menja**: ne može da se izmeni, obriše ni da joj se promeni status. Prvo otkažite ili stornirajte fakturu. Kada to uradite u prozoru **SEF**, i faktura na stranici **Fakture** postaje stornirana.
 - Ako SEF ne odgovori, status ostaje „Slanje u toku“. Dugme **Pokušaj ponovo** šalje isti zahtev i ne pravi drugu fakturu.
 - Ako SEF odbije fakturu, razlog se prikazuje u prozoru (greška i šifra).
 <!-- /modul -->
@@ -264,7 +296,7 @@ U meniju je stranica **Integracije**, a uz porudžbine dugme **SEF**.
 | **Otkazano** | Komercijalista je otkazao (moguće dok je Nova). |
 
 <!-- modul: warehouse -->
-> Faktura se ne menja posle slanja. Broj fakture se dodeljuje samo jednom, prvim slanjem. Brojevi idu redom sa prefiksom koji je podešen za firmu (npr. VM/0001).
+> Brojevi faktura idu redom sa prefiksom koji je podešen za firmu (npr. VM/0001). Ako se poslata porudžbina vrati na pakovanje, njena faktura se stornira, a novo slanje pravi novu fakturu sa novim brojem.
 <!-- /modul -->
 
 ---

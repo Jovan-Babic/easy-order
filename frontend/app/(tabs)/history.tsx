@@ -152,7 +152,7 @@ export default function HistoryScreen() {
                   {t("rejectReason")}: {item.status_history[item.status_history.length - 1].note}
                 </Text>
               )}
-              {item.status === "new" && user?.role === "operator" && (
+              {item.status === "new" && !item.invoice_id && user?.role === "operator" && (
                 <View style={styles.rowActions}>
                   <Pressable
                     testID={`edit-${item.id}`}

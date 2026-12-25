@@ -197,12 +197,21 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
       { sel: 'main select', n: 1, pad: 4 }, { sel: 'table', n: 2, pad: 2 },
       { sel: btn('Detalji', 0), n: 3, pad: 6, badge: 'right' }, { sel: btn('Obriši', 0), n: 4, pad: 6, badge: 'right' },
     ], clipTop(900));
-    await page.getByRole('button', { name: 'Detalji' }).last().click(); await wait(1500);
+    await page.getByRole('button', { name: 'Detalji' }).last().click(); await wait(3500);
     await shot(page, O + 'a14-narudzbina-detalji.png', [
-      await union(page, [btn('Faktura'), btn('Otpremnica')]).then((b) => ({ sel: b, n: 1, pad: 6 })),
-      { sel: { text: 'Broj fakture:', exact: false }, n: 2, pad: 6, badge: 'right' },
-      { sel: btn('Štampaj / Sačuvaj PDF'), n: 3, pad: 4 },
+      await union(page, ['[role=dialog] button:text-is("Narudžbenica")', '[role=dialog] button:text-is("Faktura")']).then((b) => ({ sel: b, n: 1, pad: 6 })),
+      { sel: btn('Štampaj / Sačuvaj PDF'), n: 2, pad: 4, badge: 'right' },
     ], clipTop(900));
+  });
+
+  await step('invoices', async () => {
+    await go('/invoices');
+    await shot(page, O + 'a28-fakture.png', [
+      await union(page, [btn('Izdate fakture'), { text: 'Čekaju fakturu', exact: false }]).then((b) => ({ sel: b, n: 1, pad: 6 })),
+      await union(page, ['main input[type=search]', 'main input[type=date] >> nth=1']).then((b) => ({ sel: b, n: 2, pad: 6 })),
+      { sel: btn('Izvezi u Excel'), n: 3, pad: 6, badge: 'right' },
+      { sel: btn('Otvori', 0), n: 4, pad: 5 }, { sel: btn('Storniraj', 0), n: 5, pad: 5, badge: 'right' },
+    ], clipTop(560));
   });
 
   await step('reports', async () => {

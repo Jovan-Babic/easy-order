@@ -11,6 +11,7 @@ Slike se prave iz web verzije mobilne aplikacije (Expo web) nad probnom bazom u 
    - komercijalista: `node capture_operator.js raw/`, pa odmah `node capture_operator_fokus.js raw2/` (roba u fokusu i „Moj učinak“; sama pravi fokus, ciljeve i porudžbine),
    - admin: `python3 seed.py`, pa `python3 seed_admin.py` (paket, pretplata, jedno zaduženje), portal na :3100, `node capture_admin.js raw/` (portal; `ONLY=korak,korak` snima samo neke), pa `node capture_admin_app.js raw2/` (admin kartica u aplikaciji),
    - obilasci (admin portal + kartica Obilazak u aplikaciji): `python3 seed.py`, `python3 seed_admin.py`, portal na :3100 i aplikacija na :8099, `node capture_visits.js rawa/ rawm/` (sama uključuje modul i pravi zone i rute; slike portala smanjiti na 1440 px, prvo slovo „a“ se skida iz imena),
+   - komercijalista, samo ekran dokumenta (narudžbenica i izdata faktura): `python3 seed.py`, `node capture_operator_dokument.js raw/`,
    - komercijalista za više firmi (ekran izbora firme i firma u katalogu): `python3 seed.py`, aplikacija na :8099, `node capture_vise_firmi.js raw/` (sama pravi drugog klijenta „Distribucija Sava“ i dodaje Marka),
    - magacin (telefon): `node capture_magacin.js raw/`,
    - magacin (portal na računaru, odmah posle prethodnog, na istom stanju): pokrenuti portal (`BACKEND_URL=http://localhost:8000 JWT_SECRET=<isti kao backend> npx next dev -p 3100`), pa `node capture_magacin_portal.js raw/` (`ONLY=p4` snima samo stranicu Stanje).

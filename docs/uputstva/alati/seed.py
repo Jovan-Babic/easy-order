@@ -29,6 +29,8 @@ def activate(email, temp):
 sa = session(SA_EMAIL, SA_PASSWORD)
 r = sa.post(f"{A}/clients", json={
     "name": "Veleprodaja Morava d.o.o.", "address": "Industrijska 14, Kragujevac", "pib": "109876541",
+    "registration_number": "20869500", "street": "Industrijska 14", "city": "Kragujevac", "postal_code": "34000",
+    "vat_payer": True, "bank_account": "160-0000000012345-98", "logo": f"{IMG}/logo.png",
     "invoice_prefix": "VM", "admin_name": "Jelena Admin", "admin_email": "jelena@morava-primer.rs",
 }); r.raise_for_status()
 admin = activate("jelena@morava-primer.rs", r.json()["temporary_password"])

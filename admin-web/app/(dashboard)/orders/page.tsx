@@ -9,6 +9,7 @@ import { OrderPrintModal } from "@/components/OrderPrintModal";
 import { PAGE_SIZE, Pager } from "@/components/Pager";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Order, OrderStatus, STATUS_LABEL_KEYS, money } from "@/lib/orders";
+import { localizedDetail } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 
 const STATUSES = Object.keys(STATUS_LABEL_KEYS) as OrderStatus[];
@@ -80,7 +81,7 @@ export default function OrdersPage() {
     if (!response.ok) {
       // Only new orders can be deleted; the backend says so with a 409.
       const body = await response.json().catch(() => ({}));
-      setError(typeof body.detail === "string" ? body.detail : t("actionFailed"));
+      setError(localizedDetail(body.detail, t, t("actionFailed")));
       return;
     }
     setError(null);
@@ -187,8 +188,8 @@ export default function OrdersPage() {
       </div>
       <Pager page={page} total={total} onPage={setPage} />
 
-      {selectedOrder && <OrderPrintModal order={selectedOrder} onClose={() => setSelectedOrder(null)} />}
-      {einvoiceOrderId && <EinvoiceModal orderId={einvoiceOrderId} onClose={() => setEinvoiceOrderId(null)} />}
+      {selectedOrder && <OrderPrintModal order={selectedOrder} onClose={() => setSelectedOrder(null)} onChanged={load} />}
+      {einvoiceOrderId && <EinvoiceModal orderId={einvoiceOrderId} onClose={() => { setEinvoiceOrderId(null); load(); }} />}
       {pendingDelete && (
         <ConfirmDialog itemName={pendingDelete.customer_name} onCancel={() => setPendingDelete(null)} onConfirm={remove} />
       )}

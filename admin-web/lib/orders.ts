@@ -48,6 +48,9 @@ export type Order = {
   shipped_at?: string | null;
   invoiced_at?: string | null; // invoice date: set with the number, never changes
   invoice_number?: string | null;
+  invoice_id?: string | null; // the live invoice (a stornoed one does not count)
+  delivery_number?: string | null;
+  delivery?: Partial<Record<"address" | "from_address" | "carrier" | "vehicle" | "driver" | "note", string>> | null;
   payment_terms_days?: number | null; // the customer's terms when the order was placed
   created_by_name?: string | null;
   created_at: string;

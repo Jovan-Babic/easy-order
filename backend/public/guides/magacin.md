@@ -127,7 +127,7 @@ Bar jedna stavka mora imati količinu veću od nule. Ako ne možete da pošaljet
 Pritisnite **Pošalji**. Šta se dešava:
 
 - porudžbina dobija status **Poslato** i nestaje sa spiska,
-- broj fakture se dodeljuje automatski (osim ako firma ručno vodi brojeve, vidi dole),
+- izdaje se faktura po spakovanim količinama i dodeljuju se broj fakture i broj otpremnice (osim ako firma ručno vodi brojeve, vidi dole),
 - komercijalista dobija email da je porudžbina poslata,
 <!-- modul: stock -->
 - poslata količina se skida sa stanja.
@@ -253,7 +253,7 @@ Kartica **Istorija** (dole desno) prikazuje porudžbine firme, najnovije na vrhu
 
 1. **Status** (Nova, U pripremi, Poslato, Odbijeno, Otkazano). Kod poslate porudžbine ispod piše **Naručeno … / Poslato …** (iznosi) ako ste poslali manje nego što je naručeno. Kod odbijene piše razlog.
 
-Dodirom na porudžbinu otvarate fakturu. Možete da je sačuvate kao PDF ili pošaljete emailom.
+Dodirom na porudžbinu otvarate njenu fakturu ili narudžbenicu. Možete da je sačuvate kao PDF ili pošaljete emailom.
 
 ---
 
@@ -284,12 +284,13 @@ Kad preuzmete porudžbinu, za svaku stavku upišite spakovanu količinu ili prit
 Pod porudžbinom je **Istorija promena**: ko je i kada menjao status.
 
 ### Otpremnica
-**Otpremnica** je dokument koji ide uz robu. Sadrži podatke o firmi i kupcu i spisak spakovanih količina.
+**Otpremnica** je dokument koji ide uz robu. Sadrži podatke o firmi i kupcu, mesto otpreme i isporuke, prevoznika i spisak količina, bez cena. Dok porudžbina nije poslata, na njoj piše „NACRT“ i ima kolonu za spakovanu količinu. Kad je pošaljete, otpremnica dobija broj: otvorite je na stranici **Narudžbine** → **Detalji** i odštampajte za potpis.
 
 ![Otpremnica](slike/magacin/14-portal-otpremnica.png)
 
-1. **Faktura / Otpremnica** – prebacivanje između dva dokumenta.
-2. **Štampaj / Sačuvaj PDF** – štampa ili čuva PDF.
+1. **Narudžbenica / Otpremnica / Faktura** – prebacivanje između dokumenata.
+2. **Podaci o prevozu** – mesto isporuke, prevoznik, vozilo i vozač. Prazna polja znače: adresa kupca, adresa firme i sopstveni prevoz.
+3. **Štampaj / Sačuvaj PDF** – štampa ili čuva PDF.
 
 <!-- modul: stock -->
 ### Stanje
