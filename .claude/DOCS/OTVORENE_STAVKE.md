@@ -10,7 +10,7 @@ Datum: 2026-12-25. Spisak onoga što je odloženo, da se lako nastavi. Detalji s
 
 ## Fakture i otpremnice (vidi `PLAN_FAKTURE.md`)
 - **Čeka knjigovođu:** provera obrazaca i pravila za storno.
-- **Nije urađeno:** zbirna i avansna faktura, adresa isporuke na kupcu, dugme za vraćanje poslate porudžbine na pakovanje.
+- **Nije urađeno:** zbirna i avansna faktura, adresa isporuke na kupcu.
 
 ## Integracije (ERP)
 - Stranica Integracije ima tab po integraciji, trenutno samo SEF. Izvoz za ERP (univerzalni izvoz, zatim konektori) nije počet. Istraživanje je u `PLAN_SEF_I_ERP.md`.

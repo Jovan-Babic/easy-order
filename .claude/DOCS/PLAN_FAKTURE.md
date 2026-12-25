@@ -11,6 +11,7 @@ Datum: 2026-12-25. Stanje: urađeno (osnovni paket, svi klijenti). Kod: `backend
 ## Pravila
 - Izdata faktura je snimak: firma, kupac, stavke, iznosi i datumi se posle ne menjaju. Logo se uzima trenutni.
 - Greška se ispravlja storniranjem (razlog je obavezan). Broj stornirane fakture se ne koristi ponovo, a nova faktura dobija novi broj. **Promena u odnosu na ranije:** kad se poslata porudžbina vrati, stara faktura se stornira i novo slanje dobija nov broj (ranije je broj ostajao isti).
+- Pogrešno poslata količina: administrator na stranici Narudžbine klikne „Vrati na pakovanje“ (razlog je obavezan), ispravi količine i ponovo pošalje.
 - Porudžbina sa izdatom fakturom ne može da se izmeni, obriše niti otkaže.
 - Faktura bez obaveznog podatka može da se izda uz potvrdu, a „Dopuni“ kasnije upisuje samo ono što nedostaje.
 - Firma van PDV-a (`clients.vat_payer` = Ne): bez PDV-a, uz napomenu na fakturi.
@@ -25,5 +26,4 @@ Tekstovi zakona nisu bili dostupni iz okruženja u kome je rađeno, pa je sadrž
 ## Nije urađeno
 - Zbirna faktura za više porudžbina, avansna faktura, knjižno odobrenje.
 - Adresa isporuke na kartici kupca (sada se upisuje po otpremnici).
-- Dugme u portalu kojim administrator vraća poslatu porudžbinu na pakovanje (API to podržava, `POST /orders/{id}/status` uz napomenu).
 - eOtpremnice.

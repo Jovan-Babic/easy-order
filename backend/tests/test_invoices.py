@@ -204,7 +204,10 @@ def test_shipping_issues_the_invoice_and_taking_it_back_stornoes_it(warehouse):
     assert r.json()["invoice_number"] is None and r.json()["invoice_id"] is None
     old = admin.get(f"{API}/invoices", params={"q": shipped["invoice_number"]}).json()[0]
     assert old["status"] == "storno" and old["storno_reason"] == "ispravka"
+    # the admin corrects what was packed and ships again: the new invoice goes by the new quantity
+    admin.patch(f"{API}/orders/{oid}/items", json={"items": [{"product_id": i["product_id"], "picked_qty": 1} for i in order["items"]]})
     again = admin.post(f"{API}/orders/{oid}/status", json={"status": "shipped"}).json()
+    assert admin.get(f"{API}/invoices", params={"q": again["invoice_number"]}).json()[0]["grand"] == 230.0
     assert again["invoice_number"] not in (None, shipped["invoice_number"])
     assert again["delivery_number"] == shipped["delivery_number"]
 

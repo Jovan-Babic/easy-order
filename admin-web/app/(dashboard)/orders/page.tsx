@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EinvoiceModal } from "@/components/EinvoiceModal";
 import { OrderPrintModal } from "@/components/OrderPrintModal";
 import { PAGE_SIZE, Pager } from "@/components/Pager";
+import { ReturnToPackingModal } from "@/components/ReturnToPackingModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Order, OrderStatus, STATUS_LABEL_KEYS, money } from "@/lib/orders";
 import { localizedDetail } from "@/lib/errors";
@@ -25,6 +26,7 @@ export default function OrdersPage() {
   const canDelete = session.role === "superadmin" || session.role === "admin";
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [returning, setReturning] = useState<Order | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
@@ -164,6 +166,15 @@ export default function OrdersPage() {
                       {t("sefInvoice")}
                     </button>
                   )}
+                  {canDelete && session.modules.includes("warehouse") && o.status === "shipped" && (
+                    <button
+                      type="button"
+                      onClick={() => setReturning(o)}
+                      className="ml-2 rounded-md border border-error px-3 py-1.5 text-sm font-semibold text-error hover:bg-red-50"
+                    >
+                      {t("returnToPacking")}
+                    </button>
+                  )}
                   {canDelete && o.status === "new" && (
                     <button
                       type="button"
@@ -190,6 +201,16 @@ export default function OrdersPage() {
 
       {selectedOrder && <OrderPrintModal order={selectedOrder} onClose={() => setSelectedOrder(null)} onChanged={load} />}
       {einvoiceOrderId && <EinvoiceModal orderId={einvoiceOrderId} onClose={() => { setEinvoiceOrderId(null); load(); }} />}
+      {returning && (
+        <ReturnToPackingModal
+          order={returning}
+          onClose={() => setReturning(null)}
+          onDone={() => {
+            setReturning(null);
+            load();
+          }}
+        />
+      )}
       {pendingDelete && (
         <ConfirmDialog itemName={pendingDelete.customer_name} onCancel={() => setPendingDelete(null)} onConfirm={remove} />
       )}

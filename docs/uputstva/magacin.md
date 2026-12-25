@@ -326,7 +326,7 @@ Poslate i odbijene porudžbine se ne prikazuju u pakovanju. Nađite je u **Istor
 Pritisnite **Vrati u red**.
 
 **Poslao sam pogrešnu količinu.**
-Poslata porudžbina se ne menja. Javite se administratoru firme koji će zatražiti ispravku od Easy Order podrške.
+Poslatu porudžbinu ne možete sami da izmenite. Javite se administratoru firme. On je u portalu vraća na pakovanje (**Vrati na pakovanje**), pa je ponovo vidite kao **U pripremi**: ispravite količinu i pošaljite.
 
 <!-- modul: stock -->
 **Barkod se ne skenira.**

@@ -192,11 +192,13 @@ const put = (p, b, t) => api(p, { method: 'PUT', body: JSON.stringify(b) }, t);
   });
 
   await step('orders', async () => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
     await go('/orders');
     await shot(page, O + 'a13-narudzbine.png', [
       { sel: 'main select', n: 1, pad: 4 }, { sel: 'table', n: 2, pad: 2 },
       { sel: btn('Detalji', 0), n: 3, pad: 6, badge: 'right' }, { sel: btn('Obriši', 0), n: 4, pad: 6, badge: 'right' },
-    ], clipTop(900));
+      { sel: btn('Vrati na pakovanje', 0), n: 5, pad: 4 },
+    ], clipTop(1000));
     await page.getByRole('button', { name: 'Detalji' }).last().click(); await wait(3500);
     await shot(page, O + 'a14-narudzbina-detalji.png', [
       await union(page, ['[role=dialog] button:text-is("Narudžbenica")', '[role=dialog] button:text-is("Faktura")']).then((b) => ({ sel: b, n: 1, pad: 6 })),

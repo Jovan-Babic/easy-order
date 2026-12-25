@@ -215,6 +215,17 @@ Stranica **Narudžbine** prikazuje sve porudžbine firme, najnovije prve, po 50 
 2. **Tabela**: kupac, status, **Broj fakture** (dodeljuje se kad se porudžbina pošalje), broj stavki, ukupan iznos, ko je kreirao i datum.
 3. **Detalji** – otvara dokumente porudžbine: narudžbenicu, otpremnicu i fakturu.
 4. **Obriši** – brisanje porudžbine. Moguće je samo dok je porudžbina **Nova** i dok za nju nije izdata faktura.
+<!-- modul: warehouse -->
+5. **Vrati na pakovanje** – samo uz porudžbine u statusu **Poslato**.
+
+### Poslata je pogrešna količina
+
+1. Uz porudžbinu kliknite **Vrati na pakovanje** i upišite razlog.
+2. Faktura se stornira<!-- modul: stock -->, poslata količina se vraća na stanje<!-- /modul -->, a porudžbina ponovo dobija status **U pripremi**.
+3. Na stranici **Magacin** ispravite količine (vi ili magacioner koji ju je pakovao) i kliknite **Pošalji**. Nastaje nova faktura sa novim brojem.
+
+Ako je faktura poslata na SEF, prvo je tamo otkažite ili stornirajte.
+<!-- /modul -->
 
 ### Narudžbenica, otpremnica i faktura
 
