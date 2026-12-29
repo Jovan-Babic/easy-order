@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DocumentFrame, printFrame } from "@/components/DocumentFrame";
 import { EinvoiceModal } from "@/components/EinvoiceModal";
 import { Field, fieldInput } from "@/components/FormField";
+import { InvoiceNumberingModal } from "@/components/InvoiceNumberingModal";
 import { IssueInvoiceModal } from "@/components/IssueInvoiceModal";
 import { Modal } from "@/components/Modal";
 import { PAGE_SIZE, Pager } from "@/components/Pager";
@@ -11,7 +12,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { formatDate } from "@/lib/format";
 import { useLanguage } from "@/lib/i18n";
 import { Invoice, invoiceError, invoiceProblem } from "@/lib/invoices";
-import { Order, money } from "@/lib/orders";
+import { ClientInfo, Order, money } from "@/lib/orders";
 import { STATUS_TEXT } from "@/lib/sef";
 import { useSession } from "@/lib/session-provider";
 
@@ -26,6 +27,17 @@ export default function InvoicesPage() {
   const isAdmin = session.role === "admin"; // the waiting list belongs to one company
   const [tab, setTab] = useState<"issued" | "waiting">("issued");
   const [waitingCount, setWaitingCount] = useState(0);
+  const [client, setClient] = useState<ClientInfo | null>(null);
+  const [numbering, setNumbering] = useState(false);
+  const noPrefix = !!client && client.invoice_numbering !== "manual" && !client.invoice_prefix;
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/my-client")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setClient)
+      .catch(() => {});
+  }, [isAdmin]);
 
   const countWaiting = useCallback(async () => {
     if (!isAdmin) return;
@@ -39,8 +51,33 @@ export default function InvoicesPage() {
 
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-extrabold text-onSurface">{t("invoices")}</h1>
+      <div className="mb-2 flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-extrabold text-onSurface">{t("invoices")}</h1>
+        {client && (
+          <button type="button" onClick={() => setNumbering(true)} className={ACTION}>
+            {t("invoiceNumbering")}
+          </button>
+        )}
+      </div>
       <p className="mb-6 text-sm text-muted">{session.modules.includes("warehouse") ? t("invoicesHintWarehouse") : t("invoicesHint")}</p>
+      {noPrefix && (
+        <p className="mb-5 rounded-md bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+          {t("noInvoicePrefix")}{" "}
+          <button type="button" onClick={() => setNumbering(true)} className="underline">
+            {t("setItNow")}
+          </button>
+        </p>
+      )}
+      {numbering && client && (
+        <InvoiceNumberingModal
+          client={client}
+          onClose={() => setNumbering(false)}
+          onSaved={(c) => {
+            setClient(c);
+            setNumbering(false);
+          }}
+        />
+      )}
       {isAdmin && (
         <div className="mb-5 flex gap-2 border-b border-border">
           {(["issued", "waiting"] as const).map((k) => (

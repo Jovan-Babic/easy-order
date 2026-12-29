@@ -32,6 +32,7 @@ const KNOWN: Record<string, TranslationKey> = {
 const PREFIXED: Array<[string, TranslationKey]> = [
   ["Product code already used by product: ", "errSkuUsed"],
   ["Barcode already used by product: ", "errBarcodeUsed"],
+  ["Next invoice number must be at least ", "errNextInvoiceMin"],
   ["Focus limit reached: ", "errFocusLimit"],
   ["Customer is already on a route: ", "errOnRoute"],
 ];
@@ -57,7 +58,7 @@ export const localizedDetail = (detail: unknown, t: (key: TranslationKey) => str
   if (key) return t(key);
   // "<known text>: <a name>" - the name stays as it is.
   for (const [prefix, k] of PREFIXED) {
-    if (detail.startsWith(prefix)) return `${t(k)}: ${detail.slice(prefix.length)}`;
+    if (detail.startsWith(prefix)) return `${t(k)}${prefix.endsWith(": ") ? ":" : ""} ${detail.slice(prefix.length)}`;
   }
   return detail;
 };

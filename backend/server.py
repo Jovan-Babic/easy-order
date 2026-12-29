@@ -22,7 +22,7 @@ import logging
 import mimetypes
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr, PrivateAttr, field_validator
-from typing import List, Literal, Optional, Dict, Any, Tuple
+from typing import List, Literal, Optional, Dict, Any, Tuple, Union
 from enum import Enum
 import uuid
 import bcrypt
@@ -2142,7 +2142,14 @@ async def _client_out(doc: dict) -> Client:
     )
 
 
-def _validated_invoice_settings(inp: ClientInput) -> dict:
+class InvoicingInput(BaseModel):
+    """Invoice numbering, the part of the company's settings its own admin edits too."""
+    invoice_prefix: str = ""
+    invoice_numbering: str = "auto"
+    invoice_next_seq: Optional[int] = Field(default=None, ge=1, le=9_999_999)  # None = keep; only ever raises the counter
+
+
+def _validated_invoice_settings(inp: Union[ClientInput, InvoicingInput]) -> dict:
     prefix = (inp.invoice_prefix or "").strip().upper()
     if prefix and not _INVOICE_PREFIX_RE.match(prefix):
         raise HTTPException(status_code=400, detail="Invoice prefix must be 1-10 letters/digits")
@@ -2265,6 +2272,22 @@ async def get_my_client(current_user: User = Depends(get_current_user)):
         # Header/invoice data stays (the warehouse prints invoices); activity and accounting data is not theirs to see.
         out = out.copy(update={"accounting_email": None, "last_activity_at": None, "last_order_at": None, "orders_30d": None})
     return out
+
+
+@api_router.put("/clients/me/invoicing", response_model=Client)
+async def update_my_invoicing(inp: InvoicingInput, current_user: User = Depends(require_roles(Role.ADMIN))):
+    """Without a prefix nothing can be shipped or invoiced, so the company's admin sets it without waiting for us."""
+    settings = {**_validated_invoice_settings(inp), "invoice_numbering": inp.invoice_numbering}
+    if inp.invoice_numbering == "manual":
+        settings.pop("invoice_prefix")  # not used now; kept for a return to automatic numbers
+    elif not settings["invoice_prefix"]:
+        raise HTTPException(status_code=400, detail="Invoice prefix is required")
+    else:
+        await _raise_invoice_counter(current_user.client_id, inp.invoice_next_seq)
+    await db.clients.update_one({"id": current_user.client_id}, {"$set": settings})
+    doc = await db.clients.find_one({"id": current_user.client_id}, {"_id": 0})
+    await _audit(current_user, "client.invoicing", "client", doc["id"], doc.get("name"), doc["id"])
+    return await _client_out(doc)
 
 
 @api_router.get("/clients/{client_id}", response_model=Client)
