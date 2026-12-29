@@ -81,7 +81,7 @@ const SIMPLE: Record<string, [string, string]> = {
   not_shipped: ["porudžbina nije otpremljena", "the order is not shipped"],
   invoice_number: ["upišite broj fakture", "enter the invoice number"],
   invoice_number_used: ["taj broj fakture je već upotrebljen", "that invoice number is already used"],
-  invoice_prefix: ["firma nema prefiks brojeva faktura (podešava ga vlasnik sistema)", "the company has no invoice number prefix (set by the system owner)"],
+  invoice_prefix: ["firma nema prefiks brojeva faktura (upišite ga na stranici Fakture → Numeracija faktura)", "the company has no invoice number prefix (set it on the Invoices page → Invoice numbering)"],
   "buyer.missing": ["kupac više ne postoji", "the customer no longer exists"],
   delivery_after_issue: ["datum prometa je posle datuma izdavanja", "delivery date is after the issue date"],
   due_before_issue: ["rok plaćanja je pre datuma izdavanja", "due date is before the issue date"],

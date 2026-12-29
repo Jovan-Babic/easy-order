@@ -252,6 +252,15 @@ Na stranici **Fakture** su sve izdate fakture.
 4. **Otvori** – prikaz fakture i štampa.
 5. **Storniraj** – poništava fakturu, uz obavezan razlog.
 
+**Pre prve fakture** podesite brojeve: dugme **Numeracija faktura** gore desno na stranici **Fakture**.
+
+- **Automatska** – upišete **oznaku** (do 10 slova i cifara, npr. VM) i **sledeći broj**. Prva faktura je tada VM/0001. Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Kasnije broj može samo da se poveća.
+- **Ručni unos** – broj upisujete sami za svaku fakturu.
+<!-- modul: warehouse -->
+
+Bez oznake porudžbina ne može da se pošalje. Možete da je upišete i u aplikaciji: dok nije podešena, polja su na vrhu kartice **Magacin**.
+<!-- /modul -->
+
 <!-- modul: warehouse -->
 **Izdavanje:** faktura nastaje sama kada magacin pošalje robu, prema spakovanim količinama. Ručno je izdajete samo posle storniranja: **Čekaju fakturu** → **Izdaj fakturu**.
 <!-- /modul -->
@@ -522,7 +531,6 @@ Isti obrazac služi i za izmenu postojećeg kupca (olovka na spisku).
 Neka podešavanja firme menja samo Easy Order tim:
 
 - naziv, adresa, PIB, matični broj, račun i **logo** koji se štampaju na fakturi,
-- **prefiks i način numeracije faktura** (automatska ili ručna),
 - **paket i moduli** firme (šta je uključeno u meniju, uključujući dodatke) i broj naloga,
 <!-- modul: expiry -->
 - pragovi upozorenja o **roku trajanja** (podrazumevano 30, 15 i 5 dana),

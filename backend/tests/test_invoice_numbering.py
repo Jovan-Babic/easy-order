@@ -57,6 +57,29 @@ class TestClientSettings:
         assert me.status_code == 200
         assert me.json()["registration_number"] == "20869500" and me.json()["bank_account"] == "160-1-00"
 
+    def test_admin_sets_own_numbering(self, superadmin_client):
+        client, admin = _make_client(superadmin_client)
+        oid = _flow(admin)
+        assert _ship(admin, oid).status_code == 400  # no prefix yet
+        url = f"{API}/clients/me/invoicing"
+        assert admin.put(url, json={"invoice_prefix": ""}).status_code == 400
+        assert admin.put(url, json={"invoice_prefix": "a b"}).status_code == 400
+        r = admin.put(url, json={"invoice_prefix": "ab", "invoice_next_seq": 58})
+        assert r.status_code == 200 and r.json()["invoice_prefix"] == "AB" and r.json()["name"] == client["name"]
+        assert _ship(admin, oid).json()["invoice_number"] == "AB/0058"
+        # a number that is already taken can't be given again
+        assert admin.put(url, json={"invoice_prefix": "AB", "invoice_next_seq": 58}).status_code == 400
+        r = admin.put(url, json={"invoice_numbering": "manual"}).json()
+        assert r["invoice_numbering"] == "manual" and r["invoice_prefix"] == "AB"
+        assert superadmin_client.put(url, json={"invoice_prefix": "X"}).status_code == 403
+
+    def test_only_the_admin_sets_numbering(self, superadmin_client):
+        _, admin = _make_client(superadmin_client)
+        email = f"test-inv-wh-{uuid.uuid4().hex[:8]}@easyorder.dev"
+        temp = admin.post(f"{API}/users", json={"name": "TEST wh", "email": email, "role": "warehouse"}).json()["temporary_password"]
+        wh = activate_invited_user(email, temp)
+        assert wh.put(f"{API}/clients/me/invoicing", json={"invoice_prefix": "X"}).status_code == 403
+
     def test_superadmin_has_no_own_client(self, superadmin_client):
         assert superadmin_client.get(f"{API}/clients/me").status_code == 404
 

@@ -22,6 +22,7 @@ import { api, ApiError, ClientInfo, ExpiringResponse, Order, OrderStatus, Produc
 import { Button } from "@/src/components/Button";
 import { StatusBadge } from "@/src/components/StatusBadge";
 import { ExpiringList } from "@/src/components/ExpiringList";
+import { InvoicePrefixCard } from "@/src/components/InvoicePrefixCard";
 import { StockScanPanel } from "@/src/components/StockScanPanel";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { isoToDisplay } from "@/src/utils/expiry";
@@ -114,7 +115,14 @@ export default function WarehouseScreen() {
       if (!QUEUE.includes(updated.status ?? "new")) api.listProducts().then(rememberStock).catch(() => {});
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) await load(true);
-      Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+      const noPrefix = e instanceof ApiError && e.detail === "Set the invoice prefix for this client first";
+      if (noPrefix) await load(true); // shows the card where the prefix is set
+      Alert.alert(
+        t("somethingWentWrong"),
+        noPrefix
+          ? `${t("noInvoicePrefix")}. ${t(user?.role === "admin" ? "noInvoicePrefixAdmin" : "noInvoicePrefixAsk")}`
+          : e instanceof ApiError ? e.detail : String(e)
+      );
     } finally {
       setBusyId(null);
     }
@@ -173,6 +181,12 @@ export default function WarehouseScreen() {
           keyExtractor={(o) => o.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
           contentContainerStyle={{ padding: spacing.lg, paddingBottom: safeBottom + 20, flexGrow: 1 }}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            client && client.invoice_numbering !== "manual" && !client.invoice_prefix ? (
+              <InvoicePrefixCard client={client} canEdit={user?.role === "admin"} onSaved={setClient} />
+            ) : null
+          }
           ListEmptyComponent={
             <View style={styles.center}>
               <Ionicons name="cube-outline" size={56} color={colors.borderStrong} />

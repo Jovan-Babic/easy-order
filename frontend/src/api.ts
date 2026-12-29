@@ -254,6 +254,7 @@ export type ClientInfo = {
   name: string;
   invoice_numbering: "auto" | "manual";
   invoice_prefix?: string;
+  invoice_next_seq?: number | null;
 };
 
 export type OrderDocument = {
@@ -481,6 +482,11 @@ export const api = {
       body: JSON.stringify({ status, note, invoice_number: invoiceNumber }),
     }),
   getMyClient: () => req<ClientInfo>("/clients/me"),
+  setInvoicePrefix: (prefix: string, nextNumber: number) =>
+    req<ClientInfo>("/clients/me/invoicing", {
+      method: "PUT",
+      body: JSON.stringify({ invoice_numbering: "auto", invoice_prefix: prefix, invoice_next_seq: nextNumber }),
+    }),
   listUnits: () => req<Unit[]>("/units"),
   getProductByBarcode: (code: string) => req<Product>(`/products/by-barcode/${encodeURIComponent(code)}`),
   linkBarcode: (id: string, barcode: string, kind: "piece" | "package" = "piece") =>

@@ -322,6 +322,9 @@ Poslate i odbijene porudžbine se ne prikazuju u pakovanju. Nađite je u **Istor
 **Ne mogu da pritisnem Pošalji.**
 Čekirajte sve stavke (i bar na jednoj ostavite količinu veću od nule). Ako firma ručno vodi brojeve faktura, upišite i **Broj fakture**.
 
+**Piše da firma nema oznaku za brojeve faktura.**
+Administrator firme treba da je upiše (portal → **Fakture** → **Numeracija faktura**, ili u aplikaciji na vrhu kartice **Magacin**). Posle toga ponovo pritisnite **Pošalji**.
+
 **Greškom sam preuzeo porudžbinu.**
 Pritisnite **Vrati u red**.
 
