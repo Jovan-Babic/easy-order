@@ -51,7 +51,7 @@ export function InvoicePrefixCard({ client, canEdit, onSaved }: { client: Client
             keyboardType="number-pad"
             onChangeText={(v) => setNext(v.replace(/[^0-9]/g, ""))}
           />
-          {valid && <Text style={styles.text}>{`${t("nextInvoiceWillBe")} ${prefix}/${String(Number(next)).padStart(4, "0")}`}</Text>}
+          {valid && <Text style={styles.text}>{`${t("nextInvoiceWillBe")} ${prefix}/${String(Number(next)).padStart(4, "0")}/${new Date().getFullYear()}`}</Text>}
           <Button title={t("save")} testID="invoice-prefix-save" loading={busy} disabled={busy || !valid} onPress={save} />
         </>
       )}

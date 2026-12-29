@@ -284,7 +284,7 @@ Kad preuzmete porudžbinu, za svaku stavku upišite spakovanu količinu ili prit
 Pod porudžbinom je **Istorija promena**: ko je i kada menjao status.
 
 ### Otpremnica
-**Otpremnica** je dokument koji ide uz robu. Sadrži podatke o firmi i kupcu, mesto otpreme i isporuke, prevoznika i spisak količina, bez cena. Dok porudžbina nije poslata, na njoj piše „NACRT“ i ima kolonu za spakovanu količinu. Kad je pošaljete, otpremnica dobija broj: otvorite je na stranici **Narudžbine** → **Detalji** i odštampajte za potpis.
+**Otpremnica** je dokument koji ide uz robu. Sadrži podatke o firmi i kupcu, mesto otpreme i isporuke, prevoznika i spisak artikala sa barkodovima, količinama i brojem pakovanja (kolona **Pak.**), bez cena. Barkod gore desno je broj otpremnice. Dok porudžbina nije poslata, na njoj piše „NACRT“ i ima kolonu za spakovanu količinu. Kad je pošaljete, otpremnica dobija broj: otvorite je na stranici **Narudžbine** → **Detalji** i odštampajte za potpis.
 
 ![Otpremnica](slike/magacin/14-portal-otpremnica.png)
 

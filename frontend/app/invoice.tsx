@@ -176,6 +176,7 @@ export default function InvoiceScreen() {
                 <Text style={styles.brandTitle}>{company || "Easy Order"}</Text>
               </View>
               <Text style={styles.docTitle}>{title}</Text>
+              {kind === "order" && <Text style={styles.note}>{t("orderPricesNote")}</Text>}
 
               <View style={styles.metaBlock}>
                 <Row label={t("customer")} value={order.customer_name} bold />
@@ -288,6 +289,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     marginBottom: spacing.lg,
   },
+  note: { textAlign: "center", fontSize: font.sm, color: colors.muted, marginBottom: spacing.md },
   kinds: { flexDirection: "row", gap: spacing.sm, marginBottom: spacing.md },
   kind: {
     flex: 1,

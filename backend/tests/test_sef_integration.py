@@ -264,8 +264,8 @@ def test_client_without_warehouse_invoices_a_new_order(superadmin_client):
         assert out["number"] is None and out["amounts"]["grand"] == 480.0  # by the ordered quantity
         assert admin.get(f"{API}/orders/{oid}").json()["invoice_number"] in (None, "")  # a preview draws no number
         r = admin.post(f"{API}/orders/{oid}/einvoice", json={})
-        assert r.status_code == 200 and r.json()["status"] == "sent" and r.json()["number"] == "NW/0001"
-        assert admin.get(f"{API}/orders/{oid}").json()["invoice_number"] == "NW/0001"
+        assert r.status_code == 200 and r.json()["status"] == "sent" and r.json()["number"] == f"NW/0001/{date.today().year}"
+        assert admin.get(f"{API}/orders/{oid}").json()["invoice_number"] == f"NW/0001/{date.today().year}"
         # an invoiced order is frozen: no edit, delete or status change
         body = {"customer_id": order["customer_id"], "items": [{"product_id": order["items"][0]["product_id"], "ordered_qty": 5}]}
         assert admin.put(f"{API}/orders/{oid}", json=body).status_code == 409

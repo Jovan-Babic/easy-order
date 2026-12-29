@@ -231,6 +231,7 @@ async def lifespan(app: FastAPI):
     await _migrate_sef_keys()
     await _migrate_invoiced_at()
     await _migrate_invoices()
+    await _migrate_yearly_counters()
     await db.password_reset_tokens.create_index("token_hash", unique=True)
     await db.password_reset_tokens.create_index("expires_at")
     await db.password_reset_tokens.create_index("user_id")
@@ -976,6 +977,7 @@ class OrderItem(BaseModel):
     product_id: str
     name: str
     sku: Optional[str] = None  # product code at the time of the order
+    barcode: Optional[str] = None  # one piece; printed on the delivery note
     image: Optional[str] = ""
     manufacturer: Optional[str] = ""
     price_no_vat: Optional[float] = 0
@@ -2124,7 +2126,12 @@ _INVOICE_PREFIX_RE = re.compile(r"^[A-Z0-9]{1,10}$")
 
 
 def _invoice_counter_id(client_id: str) -> str:
-    return f"invoice:{client_id}"
+    """One series per company and calendar year: it starts from 1 again on 1 January."""
+    return f"invoice:{client_id}:{_belgrade_today().year}"
+
+
+def _yearly_number(prefix: str, seq: int) -> str:
+    return f"{prefix}/{seq:04d}/{_belgrade_today().year}"
 
 
 _CLIENT_COMPUTED = {"invoice_next_seq", "subscription_state", "user_count", "last_activity_at", "last_order_at", "orders_30d"}
@@ -6922,6 +6929,7 @@ async def _resolve_order_lines(client_id: str, inp: "OrderInput") -> tuple[dict,
             product_id=product["id"],
             name=product["name"],
             sku=product.get("sku") or None,
+            barcode=product.get("barcode") or None,
             image=product.get("image", ""),
             manufacturer=product.get("manufacturer", ""),
             price_no_vat=product.get("price_no_vat", 0),
@@ -7107,7 +7115,7 @@ async def _assign_invoice_number(order: dict, manual_number: Optional[str]) -> D
         upsert=True,
         return_document=ReturnDocument.AFTER,
     )
-    number = f"{prefix}/{counter['seq']:04d}"
+    number = _yearly_number(prefix, counter["seq"])
     if await _invoice_number_used(order["client_id"], number):
         return await _assign_invoice_number(order, manual_number)  # typed by hand earlier: take the next one
     return {"invoice_seq": counter["seq"], "invoice_number": number, "invoiced_at": now_iso()}
@@ -10321,16 +10329,26 @@ async def _storno_like_sef(einvoice: dict, reason: str, user: User) -> None:
 
 
 async def _give_delivery_number(order: dict) -> dict:
-    """The delivery note's own number (OTP-0001 per client), given once."""
+    """The delivery note's own number (OTP/0001/2027, a series per client and year), given once."""
     if order.get("delivery_number"):
         return order
     counter = await db.counters.find_one_and_update(
-        {"_id": f"delivery:{order['client_id']}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER,
+        {"_id": f"delivery:{order['client_id']}:{_belgrade_today().year}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER,
     )
     return await db.orders.find_one_and_update(
-        {"id": order["id"], "delivery_number": None}, {"$set": {"delivery_number": f"OTP-{counter['seq']:04d}"}},
+        {"id": order["id"], "delivery_number": None}, {"$set": {"delivery_number": _yearly_number("OTP", counter["seq"])}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER,
     ) or await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
+async def _migrate_yearly_counters() -> None:
+    """One-off per client: the endless series of invoices and delivery notes becomes the series of the year it was last
+    used in, so that year goes on from its last number and the next one starts from 1."""
+    async for old in db.counters.find({"_id": {"$regex": "^(invoice|delivery):[^:]+$"}}):
+        last = await db.invoices.find_one({"client_id": old["_id"].split(":")[1]}, {"_id": 0, "issue_date": 1}, sort=[("issue_date", -1)])
+        year = last["issue_date"][:4] if last else _belgrade_today().year
+        await db.counters.update_one({"_id": f"{old['_id']}:{year}"}, {"$setOnInsert": {"seq": old.get("seq", 0)}}, upsert=True)
+        await db.counters.delete_one({"_id": old["_id"]})
 
 
 async def _migrate_invoices() -> None:
@@ -10653,19 +10671,22 @@ async def order_document(order_id: str, kind: Literal["order", "delivery", "invo
     seller = invoice["seller"] if invoice else documents.party_snapshot(client)
     buyer = invoice["buyer"] if invoice else documents.party_snapshot(customer)
     if kind == "order":
-        if client.get("vat_payer") is False and not invoice:
-            order = _without_vat(order)
         ordered_on = local_date_of(order["created_at"]).isoformat()
         return {"kind": kind, "number": order_id[:8].upper(),
-                "html": documents.order_html(order, seller, buyer, logo, ordered_on, client.get("vat_payer"))}
+                "html": documents.order_html(order, seller, buyer, logo, ordered_on)}
     shipped = _status_value(order) == OrderStatus.SHIPPED.value
     final = shipped or (_is_direct(order, client) and bool(order.get("delivery_number")))
     if shipped and not order.get("delivery_number"):
         order = await _give_delivery_number(order)  # shipped before delivery notes had numbers
     on = local_date_of(order["shipped_at"]).isoformat() if shipped and order.get("shipped_at") else (
         (invoice or {}).get("delivery_date") or (order.get("delivery") or {}).get("date"))
+    if any(item.get("barcode") is None for item in order["items"]):  # ordered before the lines carried the barcode
+        codes = {p["id"]: p.get("barcode") async for p in db.products.find(
+            {"id": {"$in": [i["product_id"] for i in order["items"]]}, "client_id": order["client_id"]}, {"_id": 0, "id": 1, "barcode": 1})}
+        order = {**order, "items": [{**i, "barcode": i.get("barcode") or codes.get(i["product_id"])} for i in order["items"]]}
+    rep = await db.users.find_one({"id": order.get("created_by_user_id")}, {"_id": 0, "phone": 1}) or {}
     return {"kind": kind, "number": order.get("delivery_number") if final else None,
-            "html": documents.delivery_html(order, seller, buyer, logo, on, final, (invoice or {}).get("number"))}
+            "html": documents.delivery_html(order, seller, buyer, logo, on, final, (invoice or {}).get("number"), rep.get("phone"))}
 
 
 app.include_router(api_router)

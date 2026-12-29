@@ -64,6 +64,10 @@ export function buildInvoiceText(
   invoiceLines(order).forEach((it, idx) => {
     lines.push(`${idx + 1}. ${it.sku ? `[${it.sku}] ` : ""}${it.name}`);
     if (it.manufacturer) lines.push(`   ${t.manufacturer}: ${it.manufacturer}`);
+    if (kind === "order") {
+      lines.push(`   ${t.quantity}: ${lineQtyLabel(it.ordered_qty, it)}`, "");
+      return; // the purchase order has no prices
+    }
     lines.push(`   ${t.priceNoVat}: ${money(it.price_no_vat ?? 0)}${perUnit(it)}`);
     lines.push(`   ${t.orderedPieces}: ${lineQtyLabel(effectiveQty(it, shipped), it)}`);
     lines.push(`   ${t.supplierDiscount}: ${it.discount ?? 0}%`);
@@ -73,6 +77,8 @@ export function buildInvoiceText(
     lines.push(`   ${t.lineTotal}: ${money(lineNet(it, shipped))}`);
     lines.push("");
   });
+
+  if (kind === "order") return lines.join("\n").trimEnd();
 
   const totals = computeTotals(order);
   lines.push("----------------------------------------");
