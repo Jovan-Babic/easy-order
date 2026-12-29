@@ -10,8 +10,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
 import { useAuth } from "@/src/context/AuthContext";
-import { api, ApiError, isSharedRep, Visit } from "@/src/api";
+import { api, isSharedRep, Visit } from "@/src/api";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
+import { errorText } from "@/src/utils/serverErrors";
 
 type Mode = "today" | "week" | "month";
 
@@ -48,18 +49,6 @@ const WEEKDAY_SHORT: Record<"sr" | "en", string[]> = {
 const MONTHS: Record<"sr" | "en", string[]> = {
   sr: ["Januar", "Februar", "Mart", "April", "Maj", "Jun", "Jul", "Avgust", "Septembar", "Oktobar", "Novembar", "Decembar"],
   en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
-};
-
-const detailOf = (e: unknown) => {
-  if (e instanceof ApiError) {
-    try {
-      const body = JSON.parse(e.detail);
-      return typeof body.detail === "string" ? body.detail : e.detail;
-    } catch {
-      return e.detail;
-    }
-  }
-  return "";
 };
 
 // The sales rep's route (made by the admin on the portal): today, this and next week, and a month calendar.
@@ -136,7 +125,7 @@ export default function VisitsScreen() {
       showToast(t("visitsSaved"));
       await load();
     } catch (e) {
-      Alert.alert(detailOf(e) || t("visitsSaved"));
+      Alert.alert(errorText(e, t("networkError")));
     } finally {
       setBusy(false);
     }

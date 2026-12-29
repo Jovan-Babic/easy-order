@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { localizedDetail } from "@/lib/errors";
 
 type Row = { row: number; name: string; sku?: string | null; barcode?: string | null; pib?: string | null; action: "create" | "update" | "error"; errors: string[] };
 type Result = {
@@ -40,7 +41,7 @@ export function ImportModal({ kind = "products", clients, isSuperAdmin, onClose,
       const res = await fetch(`/api/${kind}/import?${params}`, { method: "POST", body: formData });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(body.detail || t("importFailed"));
+        setError(localizedDetail(body.detail, t, t("importFailed")));
         return;
       }
       if (dryRun) setPreview(body);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
+import { localizedDetail } from "@/lib/errors";
 
 // Mirrors the backend rule (server.py _password_is_strong_enough).
 function isStrongEnough(password: string) {
@@ -43,7 +44,7 @@ function ChangePasswordContent() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(body.detail || t("changePasswordFailed"));
+        setError(localizedDetail(body.detail, t, t("changePasswordFailed")));
         return;
       }
       router.push("/dashboard");

@@ -1,5 +1,7 @@
 // Types + helpers for the superadmin "Subscriptions" section (PLAN_PRETPLATE.md).
 import type { TranslationKey } from "@/lib/i18n";
+import { validationText } from "@/lib/errors";
+import { serverErrorText } from "@/lib/serverErrors";
 
 export type SubState = {
   status: "none" | "active" | "grace" | "locked";
@@ -82,5 +84,5 @@ export const EVENT_KEYS: Record<string, TranslationKey> = {
 
 export const detailOf = async (res: Response, fallback: string) => {
   const body = await res.json().catch(() => ({}));
-  return typeof body.detail === "string" ? body.detail : fallback;
+  return typeof body.detail === "string" ? serverErrorText(body.detail) : validationText(body.detail) ?? fallback;
 };

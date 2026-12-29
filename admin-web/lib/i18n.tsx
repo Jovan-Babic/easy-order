@@ -1,5 +1,6 @@
 "use client";
 
+import { setErrorLang } from "@/lib/serverErrors";
 import { setUnitsLang } from "@/lib/units";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
@@ -677,7 +678,7 @@ export const translations = {
     noInvoicePrefix: "Firma nema oznaku za brojeve faktura, pa porudžbine ne mogu da se pošalju ni fakture da se izdaju.",
     setItNow: "Podesi sada",
     errNextInvoiceMin: "Sledeći broj fakture ne može da bude manji od",
-    nextInvoiceHint: "Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Kasnije broj može samo da se poveća.",
+    nextInvoiceHint: "Brojevi idu redom za celu firmu, bez obzira na kupca. Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Kasnije broj može samo da se poveća.",
     nextInvoiceWillBe: "Sledeća faktura:",
     manualNumberingHint: "Broj fakture upisujete sami pri svakom slanju, odnosno izdavanju fakture.",
     errInvoiceNumberUsed: "Taj broj fakture je već upotrebljen.",
@@ -1778,7 +1779,7 @@ export const translations = {
     noInvoicePrefix: "The company has no invoice number prefix, so orders cannot be shipped and invoices cannot be issued.",
     setItNow: "Set it now",
     errNextInvoiceMin: "The next invoice number cannot be lower than",
-    nextInvoiceHint: "To continue the numbers from an old program, enter the next free number. Later it can only be raised.",
+    nextInvoiceHint: "One series for the whole company, whichever the customer. To continue the numbers from an old program, enter the next free number. Later it can only be raised.",
     nextInvoiceWillBe: "Next invoice:",
     manualNumberingHint: "You type the invoice number yourself on every shipment or issued invoice.",
     errInvoiceNumberUsed: "That invoice number is already used.",
@@ -2232,6 +2233,7 @@ function getDefaultLang(): Lang {
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>("sr");
+  setErrorLang(lang);
   setUnitsLang(lang); // unit symbols follow the screen language (kom -> pcs)
 
   useEffect(() => {

@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { api, ApiError, ClientInfo } from "@/src/api";
+import { api, ClientInfo } from "@/src/api";
 import { Button } from "@/src/components/Button";
 import { useApp } from "@/src/context/AppContext";
 import { colors, font, radius, spacing } from "@/src/theme";
+import { errorText } from "@/src/utils/serverErrors";
 
 // Shown while the company has no invoice prefix: nothing can be shipped until its admin sets one.
 export function InvoicePrefixCard({ client, canEdit, onSaved }: { client: ClientInfo; canEdit: boolean; onSaved: (c: ClientInfo) => void }) {
@@ -19,7 +20,7 @@ export function InvoicePrefixCard({ client, canEdit, onSaved }: { client: Client
     try {
       onSaved(await api.setInvoicePrefix(prefix, Number(next)));
     } catch (e) {
-      Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+      Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
     } finally {
       setBusy(false);
     }

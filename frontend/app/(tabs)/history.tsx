@@ -16,9 +16,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp } from "@/src/context/AppContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { money } from "@/src/calc";
-import { api, ApiError, Order } from "@/src/api";
+import { api, Order } from "@/src/api";
 import { StatusBadge } from "@/src/components/StatusBadge";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
+import { errorText } from "@/src/utils/serverErrors";
 
 // The history loads a page at a time: the newest orders first, more on "Load more".
 const PAGE = 30;
@@ -62,7 +63,7 @@ export default function HistoryScreen() {
       setOrders(merged);
       setHasMore(next.length === PAGE);
     } catch (e) {
-      Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : t("networkError"));
+      Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
     } finally {
       setLoadingMore(false);
     }
@@ -79,7 +80,7 @@ export default function HistoryScreen() {
             const updated = await api.changeOrderStatus(order.id, "canceled");
             setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
           } catch (e) {
-            Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+            Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
             load();
           }
         },

@@ -3,10 +3,11 @@ import { Alert, FlatList, RefreshControl, StyleSheet, Text, View } from "react-n
 import { Ionicons } from "@expo/vector-icons";
 
 import { useApp } from "@/src/context/AppContext";
-import { api, ApiError, ExpiringItem, ExpiringResponse } from "@/src/api";
+import { api, ExpiringItem, ExpiringResponse } from "@/src/api";
 import { Button } from "@/src/components/Button";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { isoToDisplay } from "@/src/utils/expiry";
+import { errorText } from "@/src/utils/serverErrors";
 
 type Props = {
   data: ExpiringResponse | null;
@@ -32,7 +33,7 @@ export function ExpiringList({ data, refreshing, onRefresh }: Props) {
             showToast(t("stockSaved"));
             onRefresh();
           } catch (e) {
-            Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+            Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
           }
         },
       },

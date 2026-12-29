@@ -22,6 +22,7 @@ import { Button } from "@/src/components/Button";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { displayToIso, formatDateInput, isoToDisplay } from "@/src/utils/expiry";
 import { cleanQtyInput, displaySymbol, formatQty, formatQtyWithUnit, isCountUnit, parseQty, unitOf, useUnits } from "@/src/utils/units";
+import { errorText } from "@/src/utils/serverErrors";
 
 type Props = { mode: "receipt" | "count" };
 
@@ -162,7 +163,7 @@ export function StockScanPanel({ mode }: Props) {
       showToast(t("barcodeLinked"));
       setUnknownCode(null);
     } catch (e) {
-      Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+      Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
     }
   };
 
@@ -184,7 +185,7 @@ export function StockScanPanel({ mode }: Props) {
       setUnknownCode(null);
       setUnknownMode("choice");
     } catch (e) {
-      Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+      Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
     } finally {
       setBusy(false);
     }
@@ -250,7 +251,7 @@ export function StockScanPanel({ mode }: Props) {
       setNote("");
       await load();
     } catch (e) {
-      Alert.alert(t("somethingWentWrong"), e instanceof ApiError ? e.detail : String(e));
+      Alert.alert(t("somethingWentWrong"), errorText(e, t("networkError")));
     } finally {
       setBusy(false);
     }

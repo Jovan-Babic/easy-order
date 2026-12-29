@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
+import { localizedDetail } from "@/lib/errors";
 
 function ResetPasswordContent() {
   const { t } = useLanguage();
@@ -44,7 +45,7 @@ function ResetPasswordContent() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(body.detail || t("resetFailed"));
+        setError(localizedDetail(body.detail, t, t("resetFailed")));
         return;
       }
 

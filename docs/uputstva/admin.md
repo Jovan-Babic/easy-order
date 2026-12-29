@@ -254,7 +254,7 @@ Na stranici **Fakture** su sve izdate fakture.
 
 **Pre prve fakture** podesite brojeve: dugme **Numeracija faktura** gore desno na stranici **Fakture**.
 
-- **Automatska** – upišete **oznaku** (do 10 slova i cifara, npr. VM) i **sledeći broj**. Prva faktura je tada VM/0001. Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Kasnije broj može samo da se poveća.
+- **Automatska** – upišete **oznaku** (do 10 slova i cifara, npr. VM) i **sledeći broj**. Prva faktura je tada VM/0001. Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Kasnije broj može samo da se poveća. Niz je jedan za celu firmu: prva faktura za bilo kog kupca je VM/0001, sledeća (za istog ili drugog kupca) VM/0002, i tako redom.
 - **Ručni unos** – broj upisujete sami za svaku fakturu.
 <!-- modul: warehouse -->
 

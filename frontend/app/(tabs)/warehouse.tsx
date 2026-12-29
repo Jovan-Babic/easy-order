@@ -27,6 +27,7 @@ import { StockScanPanel } from "@/src/components/StockScanPanel";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { isoToDisplay } from "@/src/utils/expiry";
 import { displaySymbol, formatQty, lineQtyLabel, lineUnit, parseQty } from "@/src/utils/units";
+import { errorText } from "@/src/utils/serverErrors";
 
 const QUEUE: OrderStatus[] = ["new", "in_progress"];
 
@@ -121,7 +122,7 @@ export default function WarehouseScreen() {
         t("somethingWentWrong"),
         noPrefix
           ? `${t("noInvoicePrefix")}. ${t(user?.role === "admin" ? "noInvoicePrefixAdmin" : "noInvoicePrefixAsk")}`
-          : e instanceof ApiError ? e.detail : String(e)
+          : errorText(e, t("networkError"))
       );
     } finally {
       setBusyId(null);

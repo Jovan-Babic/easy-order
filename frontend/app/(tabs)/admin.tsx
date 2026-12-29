@@ -26,11 +26,12 @@ import { useApp } from "@/src/context/AppContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { hasModule } from "@/src/utils/modules";
 import { displaySymbol, isCountUnit, unitOf, useUnits } from "@/src/utils/units";
-import { api, ApiError, Customer, Product } from "@/src/api";
+import { api, Customer, Product } from "@/src/api";
 import { money } from "@/src/calc";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { Button } from "@/src/components/Button";
 import { BarcodeScanner } from "@/src/components/BarcodeScanner";
+import { errorText } from "@/src/utils/serverErrors";
 
 type Tab = "products" | "customers";
 
@@ -305,7 +306,7 @@ export default function AdminScreen() {
           } catch (error) {
             console.error("Image upload failed", error);
             // 413/415 from the backend carry a readable reason (too large / wrong type).
-            showToast?.(error instanceof ApiError ? error.detail : "Image upload failed");
+            showToast?.(errorText(error, t("networkError")));
             return;
           }
           imageUrl = uploadedUrl;
@@ -366,7 +367,7 @@ export default function AdminScreen() {
       else await api.deleteCustomer(item.id);
     } catch (error) {
       // e.g. 409: the item has orders - it must be deactivated instead of deleted
-      showToast?.(error instanceof ApiError ? error.detail : t("delete"));
+      showToast?.(errorText(error, t("networkError")));
       return;
     }
     showToast(t("delete"));

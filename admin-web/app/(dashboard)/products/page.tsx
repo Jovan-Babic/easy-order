@@ -268,7 +268,7 @@ export default function ProductsPage() {
         const upRes = await fetch("/api/upload-image", { method: "POST", body: formData });
         if (!upRes.ok) {
           const body = await upRes.json().catch(() => ({}));
-          setError(body.detail || t("imageUploadFailed"));
+          setError(localizedDetail(body.detail, t, t("imageUploadFailed")));
           return;
         }
         uploadedUrl = (await upRes.json()).url;
