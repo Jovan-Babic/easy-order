@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import * as Clipboard from "expo-clipboard";
 import * as MailComposer from "expo-mail-composer";
 import * as Print from "expo-print";
@@ -19,10 +20,10 @@ import dayjs from "dayjs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/src/context/AppContext";
-import { api, Order, OrderDocument } from "@/src/api";
+import { api, ClientInfo, Order, OrderDocument, OrderItem } from "@/src/api";
 import { DocumentKind, asDocument, buildInvoiceText, invoiceTerms } from "@/src/invoice";
 import { customerAddress as addressOf, paymentTermsText } from "@/src/components/CustomerInfoSheet";
-import { lineQtyLabel, perUnit } from "@/src/utils/units";
+import { formatQtyWithUnit, lineUnit, perUnit } from "@/src/utils/units";
 import { computeTotals, effectiveDiscountPct, effectiveQty, invoiceLines, isShipped, lineNet, money } from "@/src/calc";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { Button } from "@/src/components/Button";
@@ -40,7 +41,7 @@ export default function InvoiceScreen() {
   const [customerPib, setCustomerPib] = useState<string>("");
   const [customerPhone, setCustomerPhone] = useState<string>("");
   const [customerAddress, setCustomerAddress] = useState<string>("");
-  const [company, setCompany] = useState("");
+  const [seller, setSeller] = useState<ClientInfo | null>(null);
   const [kind, setKind] = useState<DocumentKind>("order");
   const [invoice, setInvoice] = useState<OrderDocument | null>(null);
   const [customerTerms, setCustomerTerms] = useState<number | null>(null);
@@ -61,7 +62,7 @@ export default function InvoiceScreen() {
         api.getMyClient().catch(() => null), // the superadmin has no company
         o.invoice_id ? api.getOrderDocument(id, "invoice").catch(() => null) : null,
       ]);
-      setCompany(client?.name ?? "");
+      setSeller(client);
       setInvoice(doc);
       const c = customers.find((x) => x.id === o.customer_id);
       setCustomerEmail(c?.email || "");
@@ -78,9 +79,11 @@ export default function InvoiceScreen() {
     load();
   }, [load]);
 
+  const company = seller?.name ?? "";
   const contact = { pib: customerPib, phone: customerPhone, address: customerAddress, email: customerEmail, payment_terms_days: customerTerms };
   const terms = order ? invoiceTerms(order, contact) : null;
   const shown = order ? asDocument(order, kind) : null;
+  const totals = shown ? computeTotals(shown) : null;
   const day = (iso?: string | null) => (iso ? dayjs(iso).format("DD.MM.YYYY") : "");
   const title = t(kind === "invoice" ? "invoiceTitle" : "orderTitle");
   const text = () =>
@@ -171,65 +174,59 @@ export default function InvoiceScreen() {
               </View>
             )}
             <View style={styles.receipt} testID="invoice-receipt">
-              <View style={styles.receiptHead}>
-                <Ionicons name="storefront" size={26} color={colors.brand} />
-                <Text style={styles.brandTitle}>{company || "Easy Order"}</Text>
+              <View style={styles.seller}>
+                {!!seller?.logo && <Image source={{ uri: seller.logo }} style={styles.logo} contentFit="contain" contentPosition="left center" testID="invoice-logo" />}
+                <Text style={styles.company}>{company || "Easy Order"}</Text>
+                {!!seller && <SellerLines seller={seller} account={kind === "invoice"} />}
               </View>
-              <Text style={styles.docTitle}>{title}</Text>
-              {kind === "order" && <Text style={styles.note}>{t("orderPricesNote")}</Text>}
 
-              <View style={styles.metaBlock}>
-                <Row label={t("customer")} value={order.customer_name} bold />
-                {!!customerPib && <Row label={t("pib")} value={customerPib} />}
-                {!!customerAddress && <Row label={t("address")} value={customerAddress} />}
-                {!!customerPhone && <Row label={t("phone")} value={customerPhone} />}
-                {!!shown.invoice_number && <Row label={t("invoiceNumber")} value={shown.invoice_number} bold />}
+              {kind === "invoice" ? (
+                <View style={styles.bar}>
+                  <Text style={styles.barTitle}>{t("invoice")}</Text>
+                  <Text style={styles.barNumber}>{shown.invoice_number}</Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.orderTitle}>{t("purchaseOrder")}</Text>
+                  <Text style={styles.note}>{t("orderPricesNote")}</Text>
+                </>
+              )}
+
+              <View style={[styles.box, kind === "order" && styles.boxLight]}>
+                <Text style={styles.boxLabel}>{t("customer")}</Text>
+                <Text style={styles.boxName}>{order.customer_name}</Text>
+                {[customerAddress, customerPib && `${t("pib")}: ${customerPib}`, customerPhone, customerEmail].map(
+                  (line, i) => !!line && <Text key={i} style={styles.small}>{line}</Text>
+                )}
+              </View>
+              <View style={[styles.box, kind === "order" && styles.boxLight]}>
                 {shown.invoiced_at ? (
                   <>
-                    <Row label={t("invoiceDate")} value={day(shown.invoiced_at)} bold />
+                    <Row label={t("invoiceDate")} value={day(shown.invoiced_at)} />
                     {!!invoice?.delivery_date && <Row label={t("supplyDate")} value={day(invoice.delivery_date)} />}
-                    {!!invoice?.due_date && <Row label={t("dueDate")} value={day(invoice.due_date)} bold />}
+                    {!!invoice?.due_date && <Row label={t("dueDate")} value={day(invoice.due_date)} />}
                     <Row label={t("orderDate")} value={dayjs(order.created_at).format("DD.MM.YYYY HH:mm")} />
                   </>
                 ) : (
                   <Row label={t("date")} value={dayjs(order.created_at).format("DD.MM.YYYY HH:mm")} />
                 )}
-                {!!customerEmail && <Row label={t("email")} value={customerEmail} />}
                 {terms != null && <Row label={t("paymentTerms")} value={paymentTermsText(terms, t)} />}
               </View>
 
-              <View style={styles.divider} />
+              <View style={styles.lines}>
+                {invoiceLines(shown).map((it, i) => (
+                  <Line key={i} item={it} index={i} shipped={isShipped(shown)} striped={kind === "invoice" && i % 2 === 1} />
+                ))}
+              </View>
 
-              {invoiceLines(shown).map((it, i) => (
-                <View key={i} style={styles.item} testID={`invoice-item-${i}`}>
-                  <Text style={styles.itemName}>{i + 1}. {it.name}</Text>
-                  {!!it.sku && <Row label={t("productSku")} value={it.sku} />}
-                  {!!it.manufacturer && <Row label={t("manufacturer")} value={it.manufacturer} />}
-                  <Row label={t("priceNoVat")} value={`${money(it.price_no_vat ?? 0)}${perUnit(it)}`} />
-                  <Row label={t("orderedPieces")} value={lineQtyLabel(effectiveQty(it, isShipped(shown)), it)} />
-                  <Row label={t("supplierDiscount")} value={`${it.discount ?? 0}%`} />
-                  <Row label={t("additionalDiscount")} value={`${it.additional_discount ?? 0}%`} />
-                  <Row label={t("totalDiscount")} value={`${money(effectiveDiscountPct(it))}%`} />
-                  <Row label={t("vatRate")} value={`${it.vat_rate ?? 0}%`} />
-                  <Row label={t("lineTotal")} value={money(lineNet(it, isShipped(shown)))} bold />
+              <View style={styles.totalsBlock} testID="invoice-totals">
+                <Row label={t("subtotal")} value={money(totals!.subtotal)} />
+                <Row label={t("vat")} value={money(totals!.vat)} />
+                <View style={[styles.grandRow, kind === "order" && styles.grandRowLight]}>
+                  <Text style={[styles.grandLabel, kind === "order" && styles.grandTextLight]}>{t(kind === "invoice" ? "amountToPay" : "grandTotal")}</Text>
+                  <Text style={[styles.grandValue, kind === "order" && styles.grandTextLight]} testID="grand-total">{money(totals!.grand)} RSD</Text>
                 </View>
-              ))}
-
-              <View style={styles.divider} />
-
-              {(() => {
-                const tot = computeTotals(shown);
-                return (
-                  <View style={styles.totalsBlock} testID="invoice-totals">
-                    <Row label={t("subtotal")} value={money(tot.subtotal)} />
-                    <Row label={t("vat")} value={money(tot.vat)} />
-                    <View style={styles.grandRow}>
-                      <Text style={styles.grandLabel}>{t("grandTotal")}</Text>
-                      <Text style={styles.grandValue} testID="grand-total">{money(tot.grand)}</Text>
-                    </View>
-                  </View>
-                );
-              })()}
+              </View>
             </View>
           </ScrollView>
 
@@ -247,11 +244,46 @@ export default function InvoiceScreen() {
   );
 }
 
-function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+function SellerLines({ seller, account }: { seller: ClientInfo; account: boolean }) {
+  const { t } = useApp();
+  const lines = [
+    addressOf(seller),
+    [seller.pib && `${t("pib")}: ${seller.pib}`, seller.registration_number && `${t("registrationNumberShort")}: ${seller.registration_number}`]
+      .filter(Boolean)
+      .join(" · "),
+    account && seller.bank_account ? `${t("bankAccount")}: ${seller.bank_account}` : "",
+  ];
+  return <>{lines.map((line, i) => !!line && <Text key={i} style={styles.small}>{line}</Text>)}</>;
+}
+
+// One product: what and how much on top, how the amount came about below.
+function Line({ item, index, shipped, striped }: { item: OrderItem; index: number; shipped: boolean; striped: boolean }) {
+  const { t } = useApp();
+  const parts = [item.discount ?? 0, item.additional_discount ?? 0].filter((d) => d > 0);
+  const discount = parts.length > 1 ? `${effectiveDiscountPct(item)}% (${parts.join("% + ")}%)` : `${effectiveDiscountPct(item)}%`;
+  return (
+    <View style={[styles.line, striped && styles.lineStriped]} testID={`invoice-item-${index}`}>
+      <View style={styles.lineTop}>
+        <Text style={styles.itemName}>{index + 1}. {item.name}</Text>
+        <Text style={styles.itemQty}>{formatQtyWithUnit(effectiveQty(item, shipped), lineUnit(item))}</Text>
+      </View>
+      {!!(item.sku || item.manufacturer) && <Text style={styles.small}>{[item.sku, item.manufacturer].filter(Boolean).join(" · ")}</Text>}
+      <Text style={styles.small}>{`${t("priceNoVat")}: ${money(item.price_no_vat ?? 0)}${perUnit(item)}`}</Text>
+      <View style={styles.lineTop}>
+        <Text style={[styles.small, { flex: 1 }]}>
+          {[parts.length > 0 && `${t("lineDiscount")} ${discount}`, `${t("vat")} ${item.vat_rate ?? 0}%`].filter(Boolean).join(" · ")}
+        </Text>
+        <Text style={styles.itemAmount}>{money(lineNet(item, shipped))}</Text>
+      </View>
+    </View>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, bold && { fontWeight: "800", color: colors.onSurface }]}>{value}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
     </View>
   );
 }
@@ -278,18 +310,35 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     ...shadow.card,
   },
-  receiptHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm, justifyContent: "center" },
-  brandTitle: { fontSize: font.xl, fontWeight: "800", color: colors.brand },
-  docTitle: {
-    textAlign: "center",
-    fontSize: font.base,
-    fontWeight: "700",
-    color: colors.muted,
-    letterSpacing: 2,
-    marginTop: spacing.xs,
-    marginBottom: spacing.lg,
+  seller: { gap: 2 },
+  logo: { width: 180, height: 64, marginBottom: spacing.sm },
+  company: { fontSize: font.lg, fontWeight: "800", color: colors.brand },
+  small: { fontSize: font.sm, color: colors.onSurfaceTertiary },
+  bar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.sm,
+    backgroundColor: colors.brand,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
   },
-  note: { textAlign: "center", fontSize: font.sm, color: colors.muted, marginBottom: spacing.md },
+  barTitle: { fontSize: font.xl, fontWeight: "800", color: colors.onBrand },
+  barNumber: { flexShrink: 1, fontSize: font.lg, fontWeight: "700", color: colors.onBrand },
+  orderTitle: { fontSize: font.xl, fontWeight: "800", color: colors.brand, marginTop: spacing.lg },
+  note: { fontSize: font.sm, color: colors.muted },
+  box: { borderWidth: 1, borderColor: colors.brandTertiary, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.md, gap: 2 },
+  boxLight: { backgroundColor: colors.brandSecondary, borderColor: colors.brandSecondary },
+  boxLabel: { fontSize: font.sm, fontWeight: "700", color: colors.brand },
+  boxName: { fontSize: font.lg, fontWeight: "800", color: colors.onSurface },
+  lines: { marginTop: spacing.lg, borderTopWidth: 2, borderTopColor: colors.brand },
+  line: { paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.brandTertiary, gap: 2 },
+  lineStriped: { backgroundColor: colors.brandSecondary },
+  lineTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: spacing.sm },
+  itemName: { flex: 1, fontSize: font.base, fontWeight: "700", color: colors.onSurface },
+  itemQty: { fontSize: font.base, fontWeight: "800", color: colors.brand },
+  itemAmount: { fontSize: font.base, fontWeight: "800", color: colors.onSurface },
   kinds: { flexDirection: "row", gap: spacing.sm, marginBottom: spacing.md },
   kind: {
     flex: 1,
@@ -303,30 +352,25 @@ const styles = StyleSheet.create({
   kindActive: { borderColor: colors.brand, backgroundColor: colors.brand },
   kindText: { fontSize: font.base, fontWeight: "700", color: colors.onSurfaceSecondary },
   kindTextActive: { color: colors.onBrand },
-  metaBlock: { gap: spacing.xs },
-  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.lg },
-  item: {
-    marginBottom: spacing.lg,
-    gap: 2,
-  },
-  totalsBlock: { gap: spacing.xs },
+  totalsBlock: { gap: spacing.xs, marginTop: spacing.md },
   grandRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    borderTopWidth: 2,
-    borderTopColor: colors.brand,
+    backgroundColor: colors.brand,
+    borderRadius: radius.md,
     marginTop: spacing.sm,
-    paddingTop: spacing.md,
+    padding: spacing.md,
   },
-  grandLabel: { fontSize: font.lg, fontWeight: "800", color: colors.brand },
-  grandValue: { fontSize: font.xl, fontWeight: "800", color: colors.brand },
+  grandRowLight: { backgroundColor: colors.brandSecondary },
+  grandLabel: { fontSize: font.base, fontWeight: "800", color: colors.onBrand },
+  grandValue: { fontSize: font.lg, fontWeight: "800", color: colors.onBrand },
+  grandTextLight: { color: colors.brand },
   footerRow: {
     flexDirection: "row",
     gap: spacing.sm,
     alignItems: "stretch",
   },
-  itemName: { fontSize: font.lg, fontWeight: "800", color: colors.onSurface, marginBottom: spacing.xs },
   row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
   rowLabel: { fontSize: font.base, color: colors.muted },
   rowValue: { fontSize: font.base, color: colors.onSurfaceSecondary, fontWeight: "600" },

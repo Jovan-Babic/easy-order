@@ -293,7 +293,7 @@ Na dnu su zbirovi:
 
 PDF ima podatke i logo vaše firme.
 
-**Faktura:** kada <!-- modul: warehouse -->magacin pošalje robu<!-- /modul --><!-- modul: !warehouse -->administrator izda fakturu<!-- /modul -->, na istom ekranu se gore pojavljuju dugmad **Faktura** i **Narudžbenica**. Na fakturi su broj, datum prometa i datum dospeća, a šaljete je kupcu na isti način. Fakturu ne možete da menjate.
+**Faktura:** kada <!-- modul: warehouse -->magacin pošalje robu<!-- /modul --><!-- modul: !warehouse -->administrator izda fakturu<!-- /modul -->, na istom ekranu se gore pojavljuju dugmad **Faktura** i **Narudžbenica**. Faktura ima zelenu traku sa brojem i istaknut iznos **Za uplatu**, pa se lako razlikuje od narudžbenice. Na njoj su i datum prometa i datum dospeća, a šaljete je kupcu na isti način. Fakturu ne možete da menjate.
 
 ![Izdata faktura](slike/komercijalista/38-izdata-faktura.png)
 
