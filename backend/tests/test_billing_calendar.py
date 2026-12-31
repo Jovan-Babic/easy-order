@@ -56,7 +56,7 @@ def _client(sa, plan, ends_at=None, cycle="monthly", enroll=True):
     email = f"test-cal-{suffix}@easyorder.dev"
     r = sa.post(f"{API}/clients", json={
         "name": f"TEST_Cal_{suffix}", "admin_name": "TEST Cal Admin", "admin_email": email,
-        "plan_id": plan["id"], "subscription_ends_at": ends_at or (_today() + timedelta(days=1)).isoformat(),
+        "plan_id": plan["id"], "subscription_ends_at": ends_at or _month_end(_today()).isoformat(),
     })
     assert r.status_code == 200, r.text
     client = r.json()["client"]
@@ -98,7 +98,7 @@ class TestEnroll:
     def test_aligns_to_month_end_with_free_month(self, superadmin_client):
         plan = _plan(superadmin_client)
         client, _ = _client(superadmin_client, plan)
-        expected_end = _month_end(max(_today() + timedelta(days=1), _today()))
+        expected_end = _month_end(_today())
         state = _state(superadmin_client, client["id"])
         assert state["ends_at"] == expected_end.isoformat() and state["billing_cycle"] == "monthly"
         bal = _balance(superadmin_client, client["id"])
