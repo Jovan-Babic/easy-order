@@ -1,4 +1,5 @@
 import type { TranslationKey } from "@/lib/i18n";
+import { serverErrorText } from "@/lib/serverErrors";
 
 // Backend error details the user can act on, shown in the chosen language.
 const KNOWN: Record<string, TranslationKey> = {
@@ -47,7 +48,7 @@ export const validationText = (detail: unknown): string | null => {
       return msg ? (field && field !== "body" ? `${field}: ${msg}` : msg) : "";
     })
     .filter(Boolean);
-  return parts.length ? parts.join("; ") : null;
+  return parts.length ? serverErrorText(parts.join("; ")) : null;
 };
 
 export const localizedDetail = (detail: unknown, t: (key: TranslationKey) => string, fallback: string): string => {
@@ -60,5 +61,5 @@ export const localizedDetail = (detail: unknown, t: (key: TranslationKey) => str
   for (const [prefix, k] of PREFIXED) {
     if (detail.startsWith(prefix)) return `${t(k)}${prefix.endsWith(": ") ? ":" : ""} ${detail.slice(prefix.length)}`;
   }
-  return detail;
+  return serverErrorText(detail);
 };

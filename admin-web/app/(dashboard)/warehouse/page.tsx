@@ -7,7 +7,7 @@ import { Field } from "@/components/FormField";
 import { useSession } from "@/lib/session-provider";
 import { OrderPrintModal } from "@/components/OrderPrintModal";
 import { StatusBadge } from "@/components/StatusBadge";
-import { ClientInfo, Customer, Order, OrderStatus, errorDetail } from "@/lib/orders";
+import { ClientInfo, Customer, Order, OrderStatus, STATUS_LABEL_KEYS, errorDetail } from "@/lib/orders";
 import { formatDateTime } from "@/lib/format";
 
 const QUEUE: OrderStatus[] = ["new", "in_progress"];
@@ -85,6 +85,7 @@ export default function WarehousePage() {
       .catch(() => {});
   }, [isSuperAdmin, selectedClientId]);
 
+  const statusText = (s: string) => (s in STATUS_LABEL_KEYS ? t(STATUS_LABEL_KEYS[s as OrderStatus]) : s);
   const manualNumbering = client?.invoice_numbering === "manual";
 
   const select = (id: string | null) => {
@@ -353,7 +354,7 @@ export default function WarehousePage() {
               <ul className="space-y-1 text-xs text-onSurfaceSecondary">
                 {[...selected.status_history].reverse().map((h, i) => (
                   <li key={i}>
-                    {formatDateTime(h.changed_at)} · {h.changed_by_name ?? "—"} · {h.from_status ?? "∅"} → {h.to_status}
+                    {formatDateTime(h.changed_at)} · {h.changed_by_name ?? "—"} · {h.from_status ? `${statusText(h.from_status)} → ` : ""}{statusText(h.to_status)}
                     {h.note ? ` · ${h.note}` : ""}
                   </li>
                 ))}

@@ -1,4 +1,5 @@
 import { ALL_MODULES } from "@/lib/modules";
+import { serverErrorText } from "@/lib/serverErrors";
 
 // Shared bits of the client (tenant) create/edit forms. The logo follows the
 // "upload only on Save" rule: picking a file only makes a local preview.
@@ -50,7 +51,7 @@ export async function uploadLogo(file: File): Promise<string> {
   formData.append("file", file);
   const res = await fetch("/api/upload-image?kind=client_logo", { method: "POST", body: formData });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Upload failed");
+  if (!res.ok) throw new Error(serverErrorText(typeof body.detail === "string" ? body.detail : "Image upload failed"));
   return body.url as string;
 }
 

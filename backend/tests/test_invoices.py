@@ -38,7 +38,8 @@ def _customer(admin, **extra):
 def _order(user, admin, customer, rates=(20, 10)):
     items = []
     for rate in rates:
-        p = admin.post(f"{API}/products", json={"name": f"TEST_Fa_{rate}", "price_no_vat": 100, "vat_rate": rate}).json()
+        p = admin.post(f"{API}/products", json={"name": f"TEST_Fa_{rate}", "price_no_vat": 100, "vat_rate": rate,
+                                                       "barcode": uuid.uuid4().hex[:13], "pieces_per_package": 4}).json()
         items.append({"product_id": p["id"], "ordered_qty": 3})
     r = user.post(f"{API}/orders", json={"customer_id": customer["id"], "items": items})
     assert r.status_code == 200, r.text
@@ -91,7 +92,7 @@ def test_client_without_modules_issues_an_invoice(plain):
     assert (inv["subtotal"], inv["vat"], inv["grand"]) == (600.0, 90.0, 690.0)
     assert date.fromisoformat(inv["due_date"]) - date.fromisoformat(inv["issue_date"]) == timedelta(days=30)
     cur = admin.get(f"{API}/orders/{oid}").json()
-    assert cur["invoice_number"] == inv["number"] and cur["invoice_id"] == inv["id"] and cur["delivery_number"].startswith("OTP-")
+    assert cur["invoice_number"] == inv["number"] and cur["invoice_id"] == inv["id"] and cur["delivery_number"].startswith("OTP/")
     assert oid not in [o["id"] for o in admin.get(f"{API}/invoices/waiting").json()]
     assert _issue(admin, oid).status_code == 409
 
@@ -197,7 +198,7 @@ def test_shipping_issues_the_invoice_and_taking_it_back_stornoes_it(warehouse):
     assert _issue(admin, oid).status_code == 409  # not shipped yet
     assert "NACRT" in _doc(admin, oid, "delivery").json()["html"]
     shipped = _ship(admin, order)
-    assert shipped["invoice_id"] and shipped["delivery_number"].startswith("OTP-")
+    assert shipped["invoice_id"] and shipped["delivery_number"].startswith("OTP/")
     inv = admin.get(f"{API}/invoices", params={"q": shipped["invoice_number"]}).json()[0]
     assert inv["grand"] == 460.0 and inv["source"] == "shipment"  # by the packed quantity
     r = admin.post(f"{API}/orders/{oid}/status", json={"status": "in_progress", "note": "ispravka"})
@@ -229,14 +230,14 @@ def test_delivery_note(warehouse, plain):
     _ship(admin, order)
     assert admin.put(f"{API}/orders/{order['id']}/delivery", json=info).status_code == 200
     html = _doc(admin, order["id"], "delivery").json()["html"]
-    for text in (*info.values(), "Bulevar 1, 11000 Beograd", "Matični broj: 20869500", "Robu primio/la", "OTP-"):
+    for text in (*info.values(), "Bulevar 1, 11000 Beograd", "Matični broj: 20869500", "Robu primio/la", "OTP/", "EAN kod", order["items"][0]["barcode"], "<svg"):
         assert text in html, text
     assert "NACRT" not in html and "RSD" not in html
     # Without the warehouse module the delivery note is made by hand, from the ordered quantities.
     _, admin = plain
     oid = _order(admin, admin, _customer(admin))["id"]
     assert "NACRT" in _doc(admin, oid, "delivery").json()["html"]
-    assert admin.put(f"{API}/orders/{oid}/delivery", json={}).json()["delivery_number"].startswith("OTP-")
+    assert admin.put(f"{API}/orders/{oid}/delivery", json={}).json()["delivery_number"].startswith("OTP/")
     assert "NACRT" not in _doc(admin, oid, "delivery").json()["html"]
 
 
@@ -249,7 +250,7 @@ def test_roles(superadmin_client, plain, warehouse):
     assert _issue(rep, own).status_code == 403
     assert _doc(rep, own, "invoice").status_code == 404
     order_html = _doc(rep, own, "order").json()["html"]
-    assert "Narudžbenica nije faktura" in order_html and "690,00" in order_html
+    assert "Narudžbenica nije faktura" in order_html and "690,00" not in order_html and "PDV" not in order_html
     _issue(admin, own)
     assert _doc(rep, own, "invoice").status_code == 200
     assert _doc(rep, other, "order").status_code == 404

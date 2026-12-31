@@ -49,7 +49,7 @@ def _client(sa, plan):
     email = f"test-pl-{suffix}@easyorder.dev"
     r = sa.post(f"{API}/clients", json={
         "name": f"TEST_PL_{suffix}", "admin_name": "TEST PL", "admin_email": email, "plan_id": plan["id"],
-        "subscription_ends_at": (_today() + timedelta(days=1)).isoformat(),
+        "subscription_ends_at": (_next_month() - timedelta(days=1)).isoformat(),
     })
     assert r.status_code == 200, r.text
     client = r.json()["client"]

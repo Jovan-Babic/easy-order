@@ -1,9 +1,14 @@
 """Phase 4 of RBAC_PLAN.md: per-client invoice settings and invoice numbers."""
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from helpers import API, activate_invited_user
+
+
+YEAR = datetime.now(ZoneInfo("Europe/Belgrade")).year
 
 
 class S:
@@ -66,7 +71,7 @@ class TestClientSettings:
         assert admin.put(url, json={"invoice_prefix": "a b"}).status_code == 400
         r = admin.put(url, json={"invoice_prefix": "ab", "invoice_next_seq": 58})
         assert r.status_code == 200 and r.json()["invoice_prefix"] == "AB" and r.json()["name"] == client["name"]
-        assert _ship(admin, oid).json()["invoice_number"] == "AB/0058"
+        assert _ship(admin, oid).json()["invoice_number"] == f"AB/0058/{YEAR}"
         # a number that is already taken can't be given again
         assert admin.put(url, json={"invoice_prefix": "AB", "invoice_next_seq": 58}).status_code == 400
         r = admin.put(url, json={"invoice_numbering": "manual"}).json()
@@ -101,9 +106,9 @@ class TestAutoNumbering:
         assert client["invoice_next_seq"] == 41
         first = _ship(admin, _flow(admin))
         assert first.status_code == 200, first.text
-        assert first.json()["invoice_number"] == "ABC/0041" and first.json()["invoice_seq"] == 41
+        assert first.json()["invoice_number"] == f"ABC/0041/{YEAR}" and first.json()["invoice_seq"] == 41
         second = _ship(admin, _flow(admin))
-        assert second.json()["invoice_number"] == "ABC/0042"
+        assert second.json()["invoice_number"] == f"ABC/0042/{YEAR}"
         cur = superadmin_client.get(f"{API}/clients/{client['id']}").json()
         assert cur["invoice_next_seq"] == 43
 
@@ -123,24 +128,24 @@ class TestAutoNumbering:
         cur = superadmin_client.get(f"{API}/clients/{client['id']}").json()
         assert cur["invoice_next_seq"] == 1
         superadmin_client.put(f"{API}/clients/{client['id']}", json={**cur, "invoice_prefix": "ZZ"})
-        assert _ship(admin, oid).json()["invoice_number"] == "ZZ/0001"
+        assert _ship(admin, oid).json()["invoice_number"] == f"ZZ/0001/{YEAR}"
 
     def test_rejected_orders_do_not_use_numbers(self, superadmin_client):
         _, admin = _make_client(superadmin_client, invoice_prefix="ABC")
         oid = _flow(admin)
         admin.post(f"{API}/orders/{oid}/status", json={"status": "rejected", "note": "x"})
-        assert _ship(admin, _flow(admin)).json()["invoice_number"] == "ABC/0001"
+        assert _ship(admin, _flow(admin)).json()["invoice_number"] == f"ABC/0001/{YEAR}"
 
     def test_reship_after_override_gets_a_new_number(self, superadmin_client):
         """Taking a shipped order back stornoes its invoice; the next shipment is a new invoice with a new number."""
         _, admin = _make_client(superadmin_client, invoice_prefix="ABC")
         oid = _flow(admin)
-        assert _ship(admin, oid).json()["invoice_number"] == "ABC/0001"
+        assert _ship(admin, oid).json()["invoice_number"] == f"ABC/0001/{YEAR}"
         back = admin.post(f"{API}/orders/{oid}/status", json={"status": "in_progress", "note": "ispravka"})
         assert back.status_code == 200 and back.json()["invoice_number"] is None
         again = _ship(admin, oid)
-        assert again.json()["invoice_number"] == "ABC/0002"
-        assert _ship(admin, _flow(admin)).json()["invoice_number"] == "ABC/0003"
+        assert again.json()["invoice_number"] == f"ABC/0002/{YEAR}"
+        assert _ship(admin, _flow(admin)).json()["invoice_number"] == f"ABC/0003/{YEAR}"
 
     def test_invoice_date_is_set_with_the_number(self, superadmin_client):
         """The invoice date comes with the number, so numbers and dates run in the same order."""
@@ -155,7 +160,7 @@ class TestAutoNumbering:
         assert again["invoiced_at"] == again["shipped_at"] and again["invoiced_at"] > first["invoiced_at"]
         assert again["shipped_at"] >= first["shipped_at"]
         later = _ship(admin, _flow(admin)).json()
-        assert later["invoice_number"] == "ABC/0003" and later["invoiced_at"] >= again["invoiced_at"]
+        assert later["invoice_number"] == f"ABC/0003/{YEAR}" and later["invoiced_at"] >= again["invoiced_at"]
 
     def test_manual_number_gets_an_invoice_date_too(self, superadmin_client):
         _, admin = _make_client(superadmin_client, invoice_numbering="manual")
@@ -180,3 +185,38 @@ class TestManualNumbering:
         _, admin2 = _make_client(superadmin_client, invoice_numbering="manual")
         assert _ship(admin1, _flow(admin1), invoice_number="1").status_code == 200
         assert _ship(admin2, _flow(admin2), invoice_number="1").status_code == 200
+
+
+def test_a_new_year_starts_from_one(monkeypatch):
+    """The endless series is taken over by the year it was last used in; 1 January starts a new one."""
+    mongomock_motor = pytest.importorskip("mongomock_motor")
+    import asyncio
+    from datetime import date
+
+    import server
+
+    async def run():
+        db = mongomock_motor.AsyncMongoMockClient()["yearly"]
+        monkeypatch.setattr(server, "db", db)
+        await db.clients.insert_many([{"id": "c", "invoice_prefix": "SL"}, {"id": "n", "invoice_prefix": "NN"}])
+        await db.counters.insert_many([{"_id": "invoice:c", "seq": 7}, {"_id": "delivery:c", "seq": 9}, {"_id": "invoice:n", "seq": 41},
+                                       {"_id": "proforma:2026", "seq": 3}])
+        await db.invoices.insert_one({"client_id": "c", "number": "SL/0007", "issue_date": "2026-12-30"})
+        out = []
+
+        async def draw(client_id):
+            out.append((await server._assign_invoice_number({"client_id": client_id}, None))["invoice_number"])
+
+        monkeypatch.setattr(server, "_belgrade_today", lambda: date(2026, 12, 31))
+        await server._migrate_yearly_counters()
+        await server._migrate_yearly_counters()
+        await draw("c")
+        await draw("n")
+        monkeypatch.setattr(server, "_belgrade_today", lambda: date(2027, 1, 1))
+        await draw("c")
+        await draw("c")
+        return out, {c["_id"]: c["seq"] async for c in db.counters.find({})}
+
+    out, counters = asyncio.run(run())
+    assert out == ["SL/0008/2026", "NN/0042/2026", "SL/0001/2027", "SL/0002/2027"]
+    assert counters["delivery:c:2026"] == 9 and counters["proforma:2026"] == 3 and "invoice:c" not in counters

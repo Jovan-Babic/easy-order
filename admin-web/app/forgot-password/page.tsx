@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { localizedDetail } from "@/lib/errors";
 
 export default function ForgotPasswordPage() {
   const { t } = useLanguage();
@@ -24,7 +25,7 @@ export default function ForgotPasswordPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(body.detail || t("resetRequestFailed"));
+        setError(localizedDetail(body.detail, t, t("resetRequestFailed")));
         return;
       }
       const body = await res.json().catch(() => ({}));

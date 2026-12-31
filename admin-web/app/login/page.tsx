@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
+import { localizedDetail } from "@/lib/errors";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,7 +26,7 @@ export default function LoginPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(body.detail === "Subscription expired" ? t("subscriptionExpired") : body.detail || t("invalidCredentials"));
+        setError(body.detail === "Subscription expired" ? t("subscriptionExpired") : localizedDetail(body.detail, t, t("invalidCredentials")));
         return;
       }
       router.push("/dashboard");

@@ -58,7 +58,7 @@ export function InvoiceNumberingModal({ client, onClose, onSaved }: { client: Cl
             <p className="text-sm text-muted">{t("nextInvoiceHint")}</p>
             {valid && (
               <p className="text-sm text-onSurface">
-                {t("nextInvoiceWillBe")} <b>{`${prefix}/${String(Math.trunc(Number(next))).padStart(4, "0")}`}</b>
+                {t("nextInvoiceWillBe")} <b>{`${prefix}/${String(Math.trunc(Number(next))).padStart(4, "0")}/${new Date().getFullYear()}`}</b>
               </p>
             )}
           </>

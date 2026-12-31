@@ -234,8 +234,8 @@ Ako je faktura poslata na SEF, prvo je tamo otkažite ili stornirajte.
 1. **Narudžbenica / Otpremnica / Faktura** – prebacivanje između dokumenata.
 2. **Štampaj / Sačuvaj PDF** – štampa ili čuva dokument.
 
-- **Narudžbenica** pokazuje šta je kupac naručio. To nije faktura.
-- **Otpremnica** ide uz robu i nema cene. <!-- modul: warehouse -->Broj dobija kada magacin pošalje porudžbinu, a do tada na njoj piše „NACRT“.<!-- /modul --><!-- modul: !warehouse -->Pravite je dugmetom **Napravi otpremnicu**.<!-- /modul --> Mesto isporuke, prevoznika, vozilo i vozača upisujete u **<!-- modul: warehouse -->Podaci o prevozu<!-- /modul --><!-- modul: !warehouse -->Napravi otpremnicu<!-- /modul -->**. Prazna polja znače: adresa kupca, adresa vaše firme i sopstveni prevoz.
+- **Narudžbenica** pokazuje artikle i količine koje je kupac naručio, bez cena. To nije faktura. Cene, popuste i ukupan iznos porudžbine vidite iznad nje, u delu **Cene i popusti (nisu na narudžbenici)**.
+- **Otpremnica** ide uz robu i nema cene. Na njoj su barkodovi artikala, broj pakovanja (kolona **Pak.**) i barkod sa brojem otpremnice. <!-- modul: warehouse -->Broj dobija kada magacin pošalje porudžbinu, a do tada na njoj piše „NACRT“.<!-- /modul --><!-- modul: !warehouse -->Pravite je dugmetom **Napravi otpremnicu**.<!-- /modul --> Mesto isporuke, prevoznika, vozilo i vozača upisujete u **<!-- modul: warehouse -->Podaci o prevozu<!-- /modul --><!-- modul: !warehouse -->Napravi otpremnicu<!-- /modul -->**. Prazna polja znače: adresa kupca, adresa vaše firme i sopstveni prevoz.
 - **Faktura** se vidi kada je izdata.
 
 Na svim dokumentima su podaci vaše firme i **logo**, ako ga je vlasnik sistema dodao.
@@ -254,7 +254,7 @@ Na stranici **Fakture** su sve izdate fakture.
 
 **Pre prve fakture** podesite brojeve: dugme **Numeracija faktura** gore desno na stranici **Fakture**.
 
-- **Automatska** – upišete **oznaku** (do 10 slova i cifara, npr. VM) i **sledeći broj**. Prva faktura je tada VM/0001. Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Kasnije broj može samo da se poveća.
+- **Automatska** – upišete **oznaku** (do 10 slova i cifara, npr. VM) i **sledeći broj**. Broj ima oznaku, redni broj i godinu, pa je prva faktura u 2027. VM/0001/2027. Ako nastavljate brojeve iz starog programa, upišite sledeći slobodan broj. Tokom godine broj može samo da se poveća. Niz je jedan za celu firmu: prva faktura za bilo kog kupca je VM/0001/2027, sledeća (za istog ili drugog kupca) VM/0002/2027, i tako redom. Svakog 1. januara niz sam počinje od 1, sa novom godinom u broju. Isto važi i za otpremnice (OTP/0001/2027).
 - **Ručni unos** – broj upisujete sami za svaku fakturu.
 <!-- modul: warehouse -->
 
@@ -316,7 +316,7 @@ U meniju je stranica **Integracije**, a uz porudžbine dugme **SEF**.
 | **Otkazano** | Komercijalista je otkazao (moguće dok je Nova). |
 
 <!-- modul: warehouse -->
-> Brojevi faktura idu redom sa prefiksom koji je podešen za firmu (npr. VM/0001). Ako se poslata porudžbina vrati na pakovanje, njena faktura se stornira, a novo slanje pravi novu fakturu sa novim brojem.
+> Brojevi faktura idu redom sa prefiksom koji je podešen za firmu (npr. VM/0001/2027) i svake godine počinju od 1. Ako se poslata porudžbina vrati na pakovanje, njena faktura se stornira, a novo slanje pravi novu fakturu sa novim brojem.
 <!-- /modul -->
 
 ---

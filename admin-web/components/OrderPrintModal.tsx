@@ -7,7 +7,7 @@ import { IssueInvoiceModal } from "@/components/IssueInvoiceModal";
 import { Modal } from "@/components/Modal";
 import { useLanguage } from "@/lib/i18n";
 import { invoiceError } from "@/lib/invoices";
-import { Order } from "@/lib/orders";
+import { Order, discountPct, money } from "@/lib/orders";
 import { useSession } from "@/lib/session-provider";
 
 export type DocumentKind = "order" | "delivery" | "invoice";
@@ -170,6 +170,8 @@ export function OrderPrintModal({
         </div>
       )}
 
+      {kind === "order" && <OrderPrices order={order} />}
+
       {noInvoice ? (
         <div className="rounded-md border border-border p-8 text-center">
           <p className="mb-4 text-onSurfaceSecondary">{canIssue ? t("invoiceNotIssued") : t("invoiceAfterShipping")}</p>
@@ -183,5 +185,39 @@ export function OrderPrintModal({
         ready && <DocumentFrame ref={frame} html={doc.html} title={t(LABELS[kind])} />
       )}
     </Modal>
+  );
+}
+
+// The purchase order has no prices; whoever checks the order still needs them.
+function OrderPrices({ order }: { order: Order }) {
+  const { t } = useLanguage();
+  const cell = "border-t border-border px-2 py-1.5 text-right";
+  return (
+    <details className="mb-4 rounded-md border border-border px-4 py-2 text-sm">
+      <summary className="cursor-pointer font-semibold text-brand">{t("orderPrices")}</summary>
+      <table className="my-2 w-full">
+        <thead>
+          <tr className="text-xs text-muted">
+            <th className="px-2 py-1 text-left">{t("productName")}</th>
+            <th className="px-2 py-1 text-right">{t("priceExclVat")}</th>
+            <th className="px-2 py-1 text-right">{t("discount")}</th>
+            <th className="px-2 py-1 text-right">{t("vat")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {order.items.map((i, index) => (
+            <tr key={index}>
+              <td className="border-t border-border px-2 py-1.5">{i.name}</td>
+              <td className={cell}>{money(i.price_no_vat ?? 0)}</td>
+              <td className={cell}>{discountPct(i)}%</td>
+              <td className={cell}>{i.vat_rate ?? 0}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-right font-semibold">
+        {t("dashTotalWithVat")}: {money(order.ordered_totals.grand)}
+      </p>
+    </details>
   );
 }

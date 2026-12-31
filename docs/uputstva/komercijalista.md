@@ -277,7 +277,7 @@ Otvara se spisak za proveru: svaki artikal sa količinom i popustima.
 
 ## 7. Narudžbenica i faktura – slanje kupcu
 
-Posle potvrde otvara se ekran **Narudžbenica** sa svim podacima kupca, stavkama i ukupnim iznosom. Ako kupac ima upisanu **valutu plaćanja**, i ona je tu. Kod stavki je i šifra artikla.
+Posle potvrde otvara se ekran **Narudžbenica** sa svim podacima kupca, stavkama i ukupnim iznosom. Ako kupac ima upisanu **valutu plaćanja**, i ona je tu. Kod stavki je i šifra artikla. Cene i iznose vidite samo vi: narudžbenica koju šaljete kupcu (PDF, email ili tekst) ima samo artikle i količine.
 
 ![Narudžbenica](slike/komercijalista/13-faktura.png)
 

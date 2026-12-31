@@ -15,6 +15,7 @@ import { ApiError } from "@/src/api";
 import { colors, radius, spacing, font, shadow } from "@/src/theme";
 import { Button } from "@/src/components/Button";
 import { PasswordInput } from "@/src/components/PasswordInput";
+import { errorText } from "@/src/utils/serverErrors";
 
 // Mirrors the backend rule (server.py _password_is_strong_enough).
 function isStrongEnough(password: string) {
@@ -48,7 +49,7 @@ export default function ChangePasswordScreen() {
     try {
       await changePassword(currentPassword, newPassword);
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 400 ? e.detail : t("changePasswordFailed"));
+      setError(e instanceof ApiError && e.status === 400 ? errorText(e, "") : t("changePasswordFailed"));
     } finally {
       setSubmitting(false);
     }

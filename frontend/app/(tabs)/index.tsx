@@ -33,6 +33,7 @@ import { BarcodeScanner } from "@/src/components/BarcodeScanner";
 import { CustomerInfoSheet, customerAddress } from "@/src/components/CustomerInfoSheet";
 import { LOGOUT } from "@/constants/testIds";
 import { cleanQtyInput, displaySymbol, formatQty, formatQtyWithUnit, isCountUnit, lineUnit, parseQty, unitOf, useUnits } from "@/src/utils/units";
+import { errorText } from "@/src/utils/serverErrors";
 
 const FOCUS_REASON_KEY = {
   stock: "focusReasonStock",
@@ -219,7 +220,7 @@ function OrderCatalogScreen() {
       // allowed) - reload it so the rep sees the current state.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       if (e instanceof ApiError) {
-        showToast(`${t("orderFailed")}: ${e.detail}`);
+        showToast(`${t("orderFailed")}: ${errorText(e, "")}`);
         if (e.status === 400) load();
       } else {
         showToast(t("networkError"));
