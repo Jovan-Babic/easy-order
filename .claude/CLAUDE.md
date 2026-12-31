@@ -100,7 +100,7 @@ When adding a product field: add it to `Product`, `ProductInput`, `OrderItem` an
 - **Role guard on the tabs** (`app/(tabs)/_layout.tsx`): a hidden tab is still a route, so a role that may not see a screen (`allowed` map by `useSegments`) is redirected to its start screen (`/home` for the warehouse, `/` otherwise); `app/+not-found.tsx` replaces the router's default page; `invoice.tsx` without an `id` goes to the history. `admin.tsx` asks before saving a second customer with the same name (the portal's customer form does the same).
 - `src/api.ts` — the only place that talks to the backend; throws `ApiError` (`status`, `detail`). 401 → logout handler, 403 "Password change required" → flag the user. Types mirror the backend models.
 - `src/context/AuthContext.tsx` — token in SecureStore, `login`/`logout`/`changePassword` (stores the fresh token the backend returns).
-- `src/calc.ts` (see money math), `src/invoice.ts` (the document as text; the PDF comes from the backend, `api.getOrderDocument`), `src/i18n.ts` (every string in `sr` and `en`), `src/theme.ts` (tokens from `design_guidelines.json` — don't hardcode colors/spacing).
+- `src/calc.ts` (see money math), `src/invoice.ts` (the document as text; the PDF comes from the backend, `api.getOrderDocument`; `app/invoice.tsx` draws the same document for a narrow screen in the same style - a change of the look in `backend/documents.py` must be repeated there), `src/i18n.ts` (every string in `sr` and `en`), `src/theme.ts` (tokens from `design_guidelines.json` — don't hardcode colors/spacing).
 - `src/utils/storage/` — native (`index.ts`) and web (`index.web.ts`) implementations of `StorageBase`; a new method must be declared on `StorageBase` and implemented in both.
 
 ### Admin portal (`admin-web/`)

@@ -8,7 +8,7 @@ import { useApp } from "@/src/context/AppContext";
 import { colors, font, radius, spacing } from "@/src/theme";
 
 // "Ulica 5, 21000 Novi Sad": the structured address when the portal filled it in, else the free-text one.
-export function customerAddress(c: Customer): string {
+export function customerAddress(c: Pick<Customer, "address"> & { street?: string | null; postal_code?: string | null; city?: string | null }): string {
   const place = [c.postal_code, c.city].filter(Boolean).join(" ");
   const structured = [c.street, place].filter(Boolean).join(", ");
   return structured || c.address || "";

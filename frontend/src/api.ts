@@ -252,6 +252,14 @@ export type OrderItem = {
 export type ClientInfo = {
   id: string;
   name: string;
+  logo?: string | null;
+  address?: string; // free text, older than the street / city fields
+  street?: string | null;
+  postal_code?: string | null;
+  city?: string | null;
+  pib?: string | null;
+  registration_number?: string | null;
+  bank_account?: string | null;
   invoice_numbering: "auto" | "manual";
   invoice_prefix?: string;
   invoice_next_seq?: number | null;
