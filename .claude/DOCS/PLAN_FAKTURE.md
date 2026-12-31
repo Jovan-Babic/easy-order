@@ -32,3 +32,4 @@ Tekstovi zakona nisu bili dostupni iz okruženja u kome je rađeno, pa je sadrž
 
 - Broj fakture je `OZNAKA/0001/2027`, broj otpremnice `OTP/0001/2027`. Niz je jedan po firmi i godini (po beogradskom datumu izdavanja) i 1. januara počinje od 1. Ranije izdati brojevi (`OZNAKA/0001`, `OTP-0001`) se ne menjaju, a niz godine u kojoj su izdati se nastavlja.
 - Narudžbenica: samo artikli i količine. Otpremnica: isporučilac / primalac / mesto isporuke u okvirima, barkod broja, EAN kod, količina i broj pakovanja. Faktura: cene, rabat, osnovica i PDV, bez barkoda.
+- Boje su iz aplikacije (zelena), logo firme je gore levo. Kasnije po potrebi: boja po firmi (promenljive `--brand`, `--light`, `--line` u `documents.py`).

@@ -85,19 +85,20 @@ def fmt_date(iso: Optional[str]) -> str:
 
 
 # Shared by the three documents; each has its own look on top (see _ORDER_CSS, _DELIVERY_CSS, _INVOICE_CSS).
+# The colours are those of the apps (brand, brandSecondary, brandTertiary in frontend/src/theme.ts).
 _CSS = """
 @page { size: A4; margin: 12mm 12mm 16mm; @bottom-right { content: "Strana " counter(page) " od " counter(pages); font: 10px sans-serif; color: #4B5563; } }
+:root { --brand: #1A4D2E; --light: #E8F3EB; --line: #D1EAE0; }
 * { box-sizing: border-box; }
 body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.45; color: #111827; background: #fff; margin: 0; padding: 16px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 @media print { body { padding: 0; } }
-.head { display: flex; justify-content: space-between; gap: 24px; }
-.seller { display: flex; gap: 14px; align-items: flex-start; }
-img { max-width: 130px; max-height: 72px; object-fit: contain; }
-.company { font-size: 16px; font-weight: 700; }
+.seller { display: flex; gap: 24px; justify-content: space-between; align-items: center; } .seller img + div { text-align: right; }
+img { max-width: 190px; max-height: 84px; object-fit: contain; }
+.company { font-size: 18px; font-weight: 700; color: var(--brand); }
 .muted { color: #4B5563; }
 .grid { display: flex; gap: 16px; margin: 14px 0; }
 .box { flex: 1; padding: 10px; overflow-wrap: anywhere; }
-.box h2 { margin: 0 0 4px; font-size: 11px; font-weight: 600; color: #4B5563; }
+.box h2 { margin: 0 0 4px; font-size: 11px; font-weight: 600; color: var(--brand); }
 .box .name { font-size: 13px; font-weight: 700; }
 .facts { width: 100%; } .facts td { padding: 1px 0; vertical-align: top; }
 table { border-collapse: collapse; }
@@ -116,38 +117,39 @@ table { border-collapse: collapse; }
 
 # A light list of goods: what and how much.
 _ORDER_CSS = """
-.title { font-size: 26px; font-weight: 300; letter-spacing: 1px; margin: 22px 0 2px; }
-.grid { border-top: 1px solid #9CA3AF; border-bottom: 1px solid #9CA3AF; margin: 10px 0 16px; }
+.title { font-size: 26px; font-weight: 700; color: var(--brand); margin: 22px 0 2px; }
+.grid { background: var(--light); border-radius: 10px; padding: 4px 16px; margin: 10px 0 16px; }
 .box { padding: 10px 0; } .facts td:last-child { text-align: right; font-weight: 600; }
-.lines th { border-bottom: 1px solid #111827; } .lines td { border-bottom: 1px dotted #9CA3AF; padding: 8px 6px; font-size: 13px; }
-.lines .q { font-size: 15px; font-weight: 700; }
+.lines th { color: var(--brand); border-bottom: 2px solid var(--brand); } .lines td { border-bottom: 1px solid var(--line); padding: 8px 6px; font-size: 13px; }
+.lines .q { font-size: 15px; font-weight: 700; color: var(--brand); }
 """
 
 # The warehouse paper: framed addresses on top, a barcode of the number, a dense list to tick off.
 _DELIVERY_CSS = """
 body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; }
-.parties { display: flex; gap: 10px; align-items: stretch; } .parties .logo { flex: 0 0 auto; align-self: center; }
+.parties { display: flex; gap: 10px; align-items: stretch; } .parties .logo { flex: 0 0 auto; align-self: center; } .parties img { max-width: 150px; }
 .party { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.party h2 { margin: 0 0 2px; font-size: 11px; font-weight: 400; } .party > div { flex: 1; border: 1.5px solid #000; padding: 6px; }
-.party .name { font-weight: 700; }
+.party h2 { margin: 0; padding: 4px 8px; font-size: 11px; font-weight: 700; background: var(--brand); color: #fff; border-radius: 6px 6px 0 0; }
+.party > div { flex: 1; border: 1.5px solid var(--brand); border-top: 0; border-radius: 0 0 6px 6px; padding: 8px; } .party .name { font-weight: 700; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin: 16px 0 8px; }
-.title { font-size: 20px; font-weight: 700; } .code { text-align: center; letter-spacing: 1px; } .code svg { display: block; height: 38px; margin: 0 auto 2px; }
-.cols { display: flex; gap: 24px; margin-bottom: 12px; } .cols > table { flex: 1; } .cols td:first-child { font-weight: 700; width: 105px; padding-right: 8px; }
-.lines { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; } .lines th { border-bottom: 1px solid #000; } .lines td { padding: 5px 6px; }
-.lines .q { font-weight: 700; } .count { margin-top: 6px; font-weight: 700; }
+.title { font-size: 20px; font-weight: 700; color: var(--brand); } .code { text-align: center; letter-spacing: 1px; } .code svg { display: block; height: 38px; margin: 0 auto 2px; }
+.cols { display: flex; gap: 24px; margin-bottom: 12px; } .cols > table { flex: 1; } .cols td:first-child { font-weight: 700; color: var(--brand); width: 105px; padding-right: 8px; }
+.lines { border-top: 2px solid var(--brand); border-bottom: 2px solid var(--brand); } .lines th { background: var(--light); color: var(--brand); border-bottom: 1px solid var(--brand); }
+.lines td { padding: 5px 6px; border-bottom: 1px solid #E5E7EB; } .lines .q { font-weight: 700; } .count { margin-top: 6px; font-weight: 700; color: var(--brand); }
 """
 
-# The accounting document: a dark title bar and table head, the amount to pay stands out.
+# The accounting document: a solid title bar and table head, the amount to pay stands out.
 _INVOICE_CSS = """
-.bar { display: flex; justify-content: space-between; align-items: center; background: #1F2937; color: #fff; padding: 12px 16px; margin: 16px 0 0; }
+.bar { display: flex; justify-content: space-between; align-items: center; background: var(--brand); color: #fff; border-radius: 10px; padding: 12px 16px; margin: 16px 0 0; }
 .title { font-size: 22px; font-weight: 700; } .number { font-size: 16px; font-weight: 700; }
-.box { border: 1px solid #D1D5DB; border-radius: 4px; } .facts td:last-child { text-align: right; font-weight: 600; }
-.lines th { background: #1F2937; color: #fff; } .lines td { border-bottom: 1px solid #E5E7EB; } .lines tbody tr:nth-child(even) { background: #F9FAFB; }
+.box { border: 1px solid var(--line); border-radius: 10px; } .facts td:last-child { text-align: right; font-weight: 600; }
+.lines th { background: var(--brand); color: #fff; } .lines td { border-bottom: 1px solid var(--line); } .lines tbody tr:nth-child(even) { background: var(--light); }
 .sums { display: flex; justify-content: space-between; gap: 24px; margin-top: 14px; align-items: flex-start; page-break-inside: avoid; }
-.recap th, .recap td { padding: 4px 10px 4px 0; text-align: right; } .recap th { font-size: 11px; color: #4B5563; }
+.recap th, .recap td { padding: 4px 10px 4px 0; text-align: right; } .recap th { font-size: 11px; color: var(--brand); }
 .recap th:first-child, .recap td:first-child { text-align: left; }
 .total { min-width: 270px; } .total td { padding: 4px 10px; } .total td:last-child { text-align: right; white-space: nowrap; }
-.total .grand td { background: #1F2937; color: #fff; font-size: 16px; font-weight: 700; padding: 8px 10px; }
+.total .grand td { background: var(--brand); color: #fff; font-size: 16px; font-weight: 700; padding: 8px 10px; }
+.total .grand td:first-child { border-radius: 8px 0 0 8px; } .total .grand td:last-child { border-radius: 0 8px 8px 0; }
 """
 
 
@@ -298,7 +300,7 @@ def invoice_html(invoice: Dict[str, Any], logo: Optional[str] = None, draft: boo
     )
     body += _signs(("Fakturu izdao/la", invoice.get("created_by_name")), ("Primio/la", ""))
     number = _text(invoice.get("number"))
-    head = (f"<div class='head'>{_seller(invoice['seller'], logo, account=True)}</div>"
+    head = (f"{_seller(invoice['seller'], logo, account=True)}"
             f"<div class='bar'><div class='title'>Faktura</div><div class='number'>{f'Broj: {_e(number)}' if number else ''}</div></div>")
     boxes = f"<div class='grid'>{_buyer_box(invoice['buyer'])}<div class='box'>{facts}</div></div>"
     return _html(f"Faktura {number}".strip(), _INVOICE_CSS, head + stamp + boxes + body)
@@ -321,7 +323,7 @@ def order_html(order: Dict[str, Any], seller: Dict[str, Any], buyer: Dict[str, A
     )
     head = "<th class='n'>#</th>" + ("<th>Šifra</th>" if has_sku else "") + "<th>Naziv</th><th class='n'>Količina</th><th>JM</th>"
     return _html(f"Narudžbenica {number}", _ORDER_CSS, (
-        f"<div class='head'>{_seller(seller, logo)}</div><div class='title'>Narudžbenica</div>"
+        f"{_seller(seller, logo)}<div class='title'>Narudžbenica</div>"
         f"<div class='grid'>{_buyer_box(buyer, 'Naručilac')}<div class='box'>{facts}</div></div>"
         f"<table class='lines'><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
         + _notes("Narudžbenica nije faktura i po njoj se ne vrši plaćanje.")
